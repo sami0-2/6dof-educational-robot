@@ -13,7 +13,7 @@
 %
 %   Run from this folder:  verify_dh
 %
-%   See also ROBOT_DH.
+%   See also ROBOT_DH, SM_PART_POSES.
 
 clear; clc;
 [robot, cfg] = robot_dh();
@@ -41,7 +41,8 @@ rotErr = zeros(N,1);
 for n = 1:N
     q = Q(n,:);
     T_dh = cfg.T_world_base * robot.fkine(q).T;            % tool in World
-    T_wp = sm_chain(smiData, jointIDs, cfg.toSim(q));      % Wrist_pitch origin in World
+    Tp   = sm_part_poses(smiData, cfg.toSim(q));
+    T_wp = Tp(:,:,7);                                      % Wrist_pitch origin in World
     T_sm = T_wp * [eye(3) [0; 0.05; 0]; 0 0 0 1];          % flange face (part +Y)
     posErr(n) = norm(T_dh(1:3,4) - T_sm(1:3,4));
     R = T_sm(1:3,1:3)' * T_dh(1:3,1:3);                    % must be constant
@@ -94,32 +95,4 @@ if max(posErr) < 1e-9 && max(rotErr) < 1e-9 && max(simErr) < 1e-4
     disp('PASS: DH model matches the Simscape model.');
 else
     error('verify_dh:fail', 'FAIL: DH model and Simscape model disagree.');
-end
-
-%% ---------------------------------------------------------------------
-function T = sm_chain(smiData, jointIDs, qSim)
-% World pose of the Wrist_pitch part, following the Simscape joints:
-% T_follower = T_base * B * Rz(q) * inv(F)
-T = rigid(smiData, "RootGround[Base-1]");
-for i = 1:6
-    B = rigid(smiData, "B[" + jointIDs{i} + "]");
-    F = rigid(smiData, "F[" + jointIDs{i} + "]");
-    c = cos(qSim(i)); s = sin(qSim(i));
-    Rz = [c -s 0 0; s c 0 0; 0 0 1 0; 0 0 0 1];
-    T = T * B * Rz / F;
-end
-end
-
-function T = rigid(smiData, id)
-k = strcmp([smiData.RigidTransform.ID], id);
-rt = smiData.RigidTransform(k);
-a = rt.axis(:); th = rt.angle;
-if norm(a) < eps || abs(th) < eps
-    R = eye(3);
-else
-    a = a / norm(a);
-    K = [0 -a(3) a(2); a(3) 0 -a(1); -a(2) a(1) 0];
-    R = eye(3) + sin(th)*K + (1 - cos(th))*K*K;
-end
-T = [R rt.translation(:)/1000; 0 0 0 1];   % mm -> m
 end
