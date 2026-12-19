@@ -17,11 +17,33 @@ binaries (`*.SLDPRT/SLDASM/STEP/slx/docx`) go through Git LFS (`.gitattributes`)
 - **Actuators**: stepper motors + gearboxes + magnetic encoders. Model them that way (torque-speed curve,
   gear ratio, encoder quantisation) when building the controller.
 - **Wrist offset**: the user will fix it in SolidWorks. The MATLAB side is already spherical (see the patch below).
+- **Reference robot** (user, 2026-12-19): the design is partly based on the NEURA Robotics MAiRA cobot. See below.
+
+## Reference robot: NEURA MAiRA (public data only)
+Source: NEURA's preliminary MAiRA datasheets (2022, "Pro" and "Basic/Pro" editions). NEURA publishes no DH
+parameters, link lengths, joint torques or drive details, so none of our model comes from MAiRA. Use it only
+for sanity checks and for choosing targets (joint limits, speeds), and say so when you do.
+- Variants S / M / L: reach 1100 / 1400 / 1600 mm, payload 15-18 / 12-15 / 9-12 kg, mass 49.5-56 kg,
+  6 or 7 revolute joints, base Ø 240-252 mm, repeatability ±0.01 mm, IP65, ISO 9409-1-50-7-M6 flange.
+  Ours (1.2 m reach, J2 to flange face) sits between S and M.
+- Joint ranges and max speeds, 7-axis order A1..A7: ±360° 120°/s, ±120° 120°/s, ±270° 150°/s, ±150° 150°/s,
+  ±270° 200°/s, ±160° 200°/s, ±360° (endless opt.) 360°/s. The datasheet gives no 6-axis table. Read with
+  MAiRA's roll-pitch alternation, A3 is the upper-arm roll our arm lacks, so ours maps J1..J6 ≈ A1, A2, A4,
+  A5, A6, A7. That mapping is an inference, not a NEURA statement.
+- In use (user-approved 2026-12-19): those ranges are our joint limits `cfg.qlim`, those speeds are the target
+  `cfg.qdMaxRef` (both in `robot_dh.m`; `size_actuators` checks the speeds, nothing enforces them).
+- The arm's total mass is scaled to MAiRA's (50 kg, see Mass scaling). Drives resized for it (user-approved
+  2026-12-20): J1/J3 NEMA 34 8.5 N·m 15:1, J2 NEMA 42 20 N·m 15:1, J4-J6 NEMA 17 10:1. J2 cannot reach
+  MAiRA's 120°/s at full gravity load with any stepper (~300 W needed); that gap is known and accepted
+  in the sizing notes of `actuator_params.m`.
+- Big difference: MAiRA carries 12-15 kg; our sizing payload is `act.payloadMass = 0.5` kg with stepper
+  drives. Don't import MAiRA's payload or change gear ratios to meet its speeds without asking the user.
 
 ## Layout
 - `01_Hardware/` – SolidWorks files only (`Assem1.SLDASM` + 7 parts). Binary; do not edit.
-- `02_Electronics/`, `05_Media/`, `06_Releases/` – only a README.md each for now (git can't track empty folders).
+- `02_Electronics/`, `06_Releases/` – only a README.md each for now (git can't track empty folders).
   `02_Electronics` planned: motor/driver/encoder selection, wiring, power, BOM.
+- `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators` and `compare_controllers`.
 - `03_Software/matlab_sim/` – the ONLY copy of the MATLAB simulation: `Assem1.xml` export, STEP files,
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) A ROS 2 workspace doesn't exist yet. If you create
@@ -36,6 +58,36 @@ binaries (`*.SLDPRT/SLDASM/STEP/slx/docx`) go through Git LFS (`.gitattributes`)
 - `ik_robust.m` – multi-start IK, returns the solution nearest the seed. Use it instead of plain `ikine`.
 - `tr_rot.m` – `tr_rot('x'|'y'|'z', radians)` 4x4 rotation.
 - `circle_down.m`, `test.m`, `run_kinematics.m` – standalone motion demos; each sets `q_traj` and runs `Assem1`.
+- `sm_part_poses.m` – World pose of each CAD part along the Simscape joint chain (shared by the verify scripts).
+- `scale_smidata_mass.m` – scales the smiData mass properties to `cfg.massRef` (see Mass scaling).
+
+## Dynamics and control (walkthrough: `04_Docs/Controller_Design.md`)
+- `robot_dyn.m` – `robot_dh` + link m/r/I from smiData (link i = part moved by joint i). `verify_dynamics.m`
+  must print PASS (Simscape torques vs `robot.rne` vs `rne_dh`).
+- `rne_dh.m` + `dyn_params.m` – toolbox-free RNE (codegen-ready) used inside Simulink. Adds rotor inertia
+  `Jr = Jm*G^2` and joint-side friction. Keep it in sync with RTB `rne` (Check 3 of `verify_dynamics`).
+- `actuator_params.m` – all actuator data; motor values are generic placeholders, not a datasheet.
+  Encoders are 14-bit on the MOTOR shaft (joint resolution 2*pi/(2^14*G)). Controller commands motor torque
+  (closed-loop stepper driver), limited by the pull-out curve `motor_torque_limit.m`.
+- `size_actuators.m` – static (gravity + payload) and dynamic torque check of each motor + gearbox against
+  `motor_torque_limit`, plus whether each joint reaches its `cfg.qdMaxRef` speed while holding its worst
+  gravity torque; plots to `05_Media/controller/`.
+- `ref_trajectory(name, dt)` – reference q/qd/qdd for `'hold'`, `'waypoints'` (the `test.m` route), `'fast'`.
+- `joint_controller.m` – the 1 kHz controller (encoder quantisation, velocity estimate, PID + gravity
+  compensation or computed torque); `control_params(type, bandwidthHz)` gives its gains (`ctrl`), tuned by
+  pole placement (three poles at -2*pi*bandwidth, default 4 Hz).
+- `arm_control.slx` is GENERATED by `build_arm_control.m` from `Assem1.slx` and git-ignored. Never edit it by
+  hand; change the build script. Its joints are torque-input; each actuator is a Simscape rotational network
+  (Ideal Torque Source + Inertia Jr + Rotational Friction) joined to the joint by a Rotational Multibody
+  Interface. Don't feed sensed joint acceleration back into joint torque with PS blocks: Simulink then sees an
+  algebraic loop and runs ~5x slower. Joint hard stops sit at `cfg.qlim` (workspace `qlim_sim_deg`, Simscape
+  angles, set by `simulate_controller`, which also rebuilds the model when it is older than its sources).
+- The controller block gets Simscape angles and subtracts `ctrl.qSimHome` itself; everything else is DH.
+- Simulink struct parameters (`ctrl`, `act`) must be numeric: `simulate_controller` removes the text fields
+  `ctrl.name` and `act.motorName` by name, so a new text field must be removed there too.
+- `simulate_controller(type, traj[, bandwidthHz])` runs one case (`'pid'|'ctc'` × `'hold'|'waypoints'|'fast'`);
+  `compare_controllers` runs all six (~10 min) and writes
+  `05_Media/controller/`. One run is ~30-60 s plus MATLAB start-up.
 
 ## Kinematics: rules that must hold
 - DH `q = 0` is the CAD pose (arm straight up). Simscape angles are `cfg.toSim(q) = q + cfg.qSimHome`,
@@ -45,6 +97,8 @@ binaries (`*.SLDPRT/SLDASM/STEP/slx/docx`) go through Git LFS (`.gitattributes`)
   already wired in that order.
 - Part names are misleading: `Wrist_yaw` part = J5 wrist bend, `Wrist_pitch` part = J6 flange roll.
 - Wrist is spherical in MATLAB (d5 = 0). Use `ik_robust(robot, T, q0)`.
+- Joint limits (DH angles, symmetric about q = 0): ±360, ±120, ±150, ±270, ±160, ±360 deg, `cfg.qlim` and
+  `robot.qlim`. `ik_robust` only returns solutions inside them; `ref_trajectory` errors outside them.
 - NEVER use RTB `trotx/troty/trotz/rotx/roty/rotz` here: the Phased Array Toolbox's degree-based `rotx/roty/rotz`
   shadow them, so `trotx(pi)` rotates pi DEGREES with no error. Use `tr_rot`.
 - J5's axis points opposite to J2/J3: for a planar pose with q4 = 0, tool pitch = q2 + q3 - q5.
@@ -57,16 +111,28 @@ binaries (`*.SLDPRT/SLDASM/STEP/slx/docx`) go through Git LFS (`.gitattributes`)
 
 ## Wrist-offset patch (temporary, until the CAD is fixed)
 - The CAD mounts Wrist_yaw 50 mm sideways. `Assem1_DataFile.m` is patched: `smiData.RigidTransform(10)`
-  (`F[Wrist_roll-1:-:Wrist_yaw-1]`) translation z = **+25** mm (exported value −25). That is the only hand edit to
-  smiData; change only numbers in that file, never structure.
+  (`F[Wrist_roll-1:-:Wrist_yaw-1]`) translation z = **+25** mm (exported value −25). Together with the mass
+  scaling below, the only edits to smiData; change only numbers in that file, never structure.
 - Re-export of the FIXED CAD: no patch needed, d5 stays 0, run `verify_dh`.
 - Re-export of the UNFIXED CAD: the patch is lost; either re-apply it or set d5 = 0.05 in `robot_dh.m`.
 
+## Mass scaling (until real materials and drives are in the CAD)
+- smimport computes every part at 1000 kg/m³ (7.95 kg total). `scale_smidata_mass` multiplies mass, MoI and PoI
+  of every Solid by one factor (CoM unchanged) so the total equals `cfg.massRef = 50` kg, the MAiRA weight
+  (48-53 kg). Factor 6.29, i.e. one density of ~6300 kg/m³ standing in for structure + motors + gearboxes.
+  Moving links: 2.64 / 7.51 / 5.91 / 0.97 / 0.97 / 0.62 kg (18.6 kg); the 31.4 kg base carries no load.
+- Every re-export brings back 1000 kg/m³: run `scale_smidata_mass` (idempotent), then the verify scripts.
+  `verify_dynamics` Check 0 FAILs while the total differs from `cfg.massRef`.
+- Once SolidWorks has real materials (and motor/gearbox bodies), drop the scaling: set `cfg.massRef` to the
+  exported total or remove Check 0. Ask the user first.
+
 ## Simscape model facts (`Assem1.slx`)
 - Joints: motion input (from `q_traj` via From Workspace → Demux → Simulink-PS, unit `1` = rad),
-  torque computed automatically. Position and velocity sensing are on but unconnected. No limits or damping.
+  torque computed automatically. Position and velocity sensing are on but unconnected. No limits or damping
+  (motion input would fight them; the limits live in `arm_control.slx`).
 - Gravity [0 -9.80665 0] (Y-up). Model workspace loads `Assem1_DataFile.m` by relative name.
-- Mass properties use the default 1000 kg/m³ density (no materials assigned in SolidWorks): placeholders.
+- Mass properties come from smiData, scaled to 50 kg total (see Mass scaling). Still placeholders: no real
+  materials or drive masses in SolidWorks.
 
 ## Running MATLAB from the shell
 MATLAB R2024b with Simscape Multibody and RTB is installed:

@@ -1,0 +1,210 @@
+# Joint controller design: how it was built and why
+
+This note walks through the controller for the 6-DOF arm from first principles. It doubles as the outline
+for the thesis chapters on dynamics, actuators and control. All files mentioned are in
+`03_Software/matlab_sim/`; run them from that folder.
+
+## 0. The big picture
+
+A controller is a loop that runs 1000 times per second:
+
+1. **Measure** where each joint is (encoder).
+2. **Compare** with where it should be right now (the reference trajectory).
+3. **Decide** how much torque each motor must produce to remove the difference.
+4. **Apply** that torque; the arm moves; repeat.
+
+Step 3 is the "control law". To design it properly you first need two models:
+
+- a **plant model**: how the arm responds to torque (masses, gravity, inertia);
+- an **actuator model**: what the motors can physically deliver (torque limits, gear ratio, friction,
+  sensor resolution).
+
+That gives the order of work: dynamics → actuators → closed-loop model → control laws → comparison.
+
+```
+reference q_d(t) ──►  CONTROLLER  ──u──►  ACTUATORS  ──τ──►  ARM (Simscape)
+                         ▲          (stepper + gearbox                │
+                         │           + friction)                      │ q
+                         └──────────── ENCODERS ◄─────────────────────┘
+```
+
+## 1. Dynamic model (how much torque does the arm need?)
+
+The kinematics (`robot_dh.m`) say *where* the arm is. Dynamics say *what torque* is needed to move it.
+For any robot arm the joint torques obey
+
+    τ = M(q)·q̈ + C(q, q̇)·q̇ + g(q)
+
+| term | meaning | felt when |
+|---|---|---|
+| `M(q)·q̈` | inertia: torque to accelerate the links. `M` changes with the pose (an outstretched arm is harder to swing) | speeding up / slowing down |
+| `C(q,q̇)·q̇` | Coriolis and centrifugal effects: moving joints push on each other | moving fast |
+| `g(q)` | gravity: torque just to hold the arm still | always |
+
+- `robot_dyn.m` gives every DH link the mass, centre of mass and inertia of its CAD part
+  (from `Assem1_DataFile.m`).
+- `rne_dh.m` computes `τ` with the recursive Newton–Euler algorithm, the standard efficient method. It is
+  plain MATLAB (no toolbox), so the same code can run inside Simulink or later on a microcontroller.
+- **Check:** `verify_dynamics.m` moves the Simscape model and compares the torque Simscape needs with our
+  model: they agree to about 1e-12 N·m (a relative error of 1e-14). It also checks `rne_dh` against the Robotics Toolbox. Prints PASS.
+
+> The CAD has no materials assigned, so SolidWorks computes every part at 1000 kg/m³ (7.95 kg in total).
+> To get realistic loads, `scale_smidata_mass.m` scales all masses and inertias by one factor (6.29) so
+> the arm weighs 50 kg, like the NEURA MAiRA it is based on (48–53 kg). That is 18.6 kg of moving
+> links. The size of the loads is now realistic; how the mass is spread along the arm is still a
+> placeholder until real materials and the motors are in the CAD.
+
+## 2. Actuator model (what can the motors do?)
+
+Chosen concept: **hybrid stepper + planetary gearbox + 14-bit magnetic encoder on the motor shaft**, with a
+closed-loop (field-oriented) driver. That driver lets the controller command *torque*, like a servo, and
+the motor cannot lose steps; it can only run out of torque. Data are in `actuator_params.m`
+(generic NEMA 34 for J1/J3, NEMA 42 for J2, NEMA 17 for J4–J6; replace them with datasheet values once
+parts are chosen).
+
+What the model includes, and why each matters:
+
+| effect | model | why it matters |
+|---|---|---|
+| Stepper torque falls with speed | pull-out curve, `motor_torque_limit.m` | a fast move can ask for torque the motor doesn't have |
+| Gearbox | joint torque = G·η·motor torque | G = 10–15 multiplies torque but divides speed |
+| Rotor inertia | `Jr = Jm·G²` added at the joint | the rotor spins G times faster, so it counts G² times; on the wrist joints it is **larger than the link itself** |
+| Friction | viscous `B·q̇` + Coulomb `Tc` | needs extra torque, causes steady-state error without integral action |
+| Encoder | angle rounded to 2π/(2¹⁴·G) | the controller never sees the true angle |
+| Digital controller | 1 kHz, one-sample delay | real hardware computes, then applies |
+
+**Sizing:** `size_actuators.m` checks the worst gravity torque (with a 0.5 kg design payload) and the torque
+needed along the test trajectories against what each motor can give at that speed. Output:
+`05_Media/controller/actuator_sizing.png`. It also checks whether each joint can run at the MAiRA's
+maximum joint speed while holding its worst gravity torque.
+
+At the 50 kg mass the first NEMA 23 drives were too weak (the shoulder needs about 101 N·m to hold the arm
+out and had 68 N·m). The drives were resized by searching motor × gear ratio against these criteria:
+
+| joint | motor | G | static load | waypoints | fast | holds worst gravity up to |
+|---|---|---|---|---|---|---|
+| J1 base yaw | NEMA 34, 8.5 N·m | 15 | 0.00 | 0.05 | 0.56 | 687 °/s (MAiRA 120) |
+| J2 shoulder | NEMA 42, 20 N·m | 15 | 0.47 | 0.30 | 0.75 | **88 °/s (MAiRA 120)** |
+| J3 elbow | NEMA 34, 8.5 N·m | 15 | 0.36 | 0.36 | 0.68 | 178 °/s (MAiRA 150) |
+| J4–J6 | NEMA 17, 0.45 N·m | 10 | ≤ 0.42 | ≤ 0.37 | ≤ 0.59 | ≥ 400 °/s (MAiRA 200–360) |
+
+Load = needed torque / available torque. Every joint keeps at least 20 % margin. The one gap is speed at
+the shoulder. Holding the stretched-out arm at 120 °/s takes about 300 W of motor power, more than a
+stepper delivers, so it is a reason to consider a servo motor (as MAiRA uses) for J2.
+
+## 3. Closed-loop simulation model
+
+`build_arm_control.m` generates `arm_control.slx` from the CAD model `Assem1.slx` (which stays unchanged):
+
+- joints switched from "move along this path" (motion input) to "here is a torque" (torque input), so the
+  arm now really falls if the controller does nothing;
+- per joint, the actuator is built as a small Simscape rotational network: torque source → rotor inertia
+  + friction → joint (via the *Rotational Multibody Interface*). The torque limit is a lookup table on
+  the joint speed;
+- each joint has hard stops at its range of motion (`cfg.qlim` in `robot_dh.m`, taken from the NEURA MAiRA
+  datasheet): a stiff spring-damper that only acts if the joint runs past the limit;
+- the controller is a MATLAB Function block running `joint_controller.m` every 1 ms.
+
+`simulate_controller(ctrlType, trajName)` runs one case and returns errors and torques.
+
+## 4. Control laws
+
+Both controllers share the same front end (encoder rounding, velocity estimated by differencing the
+encoder and filtering at 100 Hz) and the same back end (convert joint torque to motor torque, limit to the
+driver current, freeze the integral when saturated = *anti-windup*). They differ in the middle.
+
+### 4a. PID with gravity compensation (independent joint control)
+
+    τ = Kp·e + Kd·ė + Ki·∫e dt + g(q)          e = q_d − q
+
+- `Kp·e`: push back proportionally to the error (a spring).
+- `Kd·ė`: resist fast error changes (a damper), which prevents overshoot.
+- `Ki·∫e`: slowly build up torque against any constant error (friction, model errors).
+- `g(q)`: cancel gravity using the model, so the PID only has to deal with motion.
+
+Each joint is treated separately as if it were a constant inertia `J`. In reality `J` changes with the pose
+and the joints disturb each other; the PID has to fight that as if it were noise.
+
+### 4b. Computed-torque control (model-based)
+
+    v = q̈_d + Kd·ė + Kp·e + Ki·∫e dt
+    τ = M(q)·v + C(q,q̇)·q̇ + g(q) + friction(q̇_d)
+
+The model *cancels* the arm's physics: inertia, coupling, gravity and friction. What remains is six
+independent, identical, simple systems `ë + Kd·ė + Kp·e + Ki·∫e = 0`. It is more accurate when moving
+fast, but it depends on the model being right.
+
+### 4c. Tuning rule (pole placement)
+
+The target is that each joint error decays like three equal poles at `s = −ω`, i.e. critically damped,
+no overshoot:
+
+| | Kp | Kd | Ki |
+|---|---|---|---|
+| PID (per joint) | 3·Jmin·ω² | 3·Jmin·ω | min(Jmin·ω³, ½·Kp·Kd/Jmax) |
+| Computed torque | 3ω² | 3ω | ω³ |
+
+with ω = 2π·4 Hz.
+
+Why the PID row looks different: the PID sees each joint as one inertia `J`, but `J` depends on the pose.
+The base joint J1 is the extreme case: about 60 times more inertia with the arm stretched out than with it
+upright. One fixed set of gains has to be stable over the whole range `[Jmin, Jmax]`:
+
+- Kp and Kd are tuned for `Jmin`, so the joint is exactly on target there and slower (but still stable) at
+  larger inertia.
+- Ki is capped. A third-order loop `J·s³ + Kd·s² + Kp·s + Ki` is only stable if `Kp·Kd > J·Ki` (Routh
+  criterion), so the cap keeps it stable up to `Jmax` with a factor-2 margin.
+
+So the PID is as fast as computed torque only at its smallest inertia. That is exactly the weakness the
+comparison shows. Computed torque has no such problem because it multiplies by the true `M(q)` at every
+pose. The bandwidth is limited by the 1 kHz loop and the 100 Hz velocity filter (stay a factor
+of ~10 below it). `control_params.m` holds all of this; change `bandwidthHz` to try other values.
+
+## 5. Results
+
+Produced by `compare_controllers.m` (table in `05_Media/controller/controller_comparison.csv`, plots next to it).
+
+Arm at 50 kg, drives as in section 2, bandwidth 4 Hz, 0.5 kg payload not included in the plant.
+
+| trajectory | controller | joint error RMS / max (deg) | tool error RMS / max (mm) | peak torque use | saturated |
+|---|---|---|---|---|---|
+| hold | PID | 0.0012 / 0.011 | 0.05 / 0.25 | 33 % | 0 % |
+| hold | CTC | 0.0014 / 0.006 | 0.01 / 0.11 | 35 % | 0 % |
+| waypoints | PID | 0.62 / 2.9 | 18.3 / 40.1 | 34 % | 0 % |
+| waypoints | CTC | 0.016 / 0.14 | 0.04 / 0.13 | 34 % | 0 % |
+| fast | PID | 38 / 212 | 665 / 2071 | 100 % | 27 % |
+| fast | CTC | 0.011 / 0.087 | 0.14 / 0.36 | 54 % | 0 % |
+
+- **Holding still:** both are excellent. Gravity compensation does almost all the work, and the error is
+  close to the encoder resolution.
+- **Moderate motion (waypoints):** computed torque is about 300 times more accurate at the tool
+  (0.13 mm vs 40 mm). The PID only produces torque once an error exists, and its gains are tuned for the
+  smallest inertia, so it lags wherever the arm is heavier.
+- **Fast motion:** the PID fails. Its error grows until the motors saturate (27 % of the time), and it
+  loses the trajectory completely (212° joint error). Computed torque supplies the inertia and coupling
+  torque in advance from the model, stays under 0.4 mm and uses only 54 % of the available torque.
+- The same drives make the difference: the choice of controller decides whether this arm can move fast.
+  Computed torque relies on the model being right, which is the robustness test listed below.
+- **Where the PID fails** (`joint_error_fast.png`): at J1, the base. With the arm stretched out, J1's
+  inertia is about 50 times the `Jmin` its gains were tuned for, so its loop is far slower than designed.
+  It falls behind, overshoots by 210°, and that throws the shoulder and elbow off their paths.
+  `motor_torque_fast.png` shows both controllers using almost the same torque until the PID starts to
+  lag (t ≈ 2.5 s). So the drives are large enough: this is a control problem, not a motor problem.
+- **Fairness note:** the PID gains are chosen to be stable at *every* pose (section 4c). Tuning J1 for a
+  typical pose tracks better (an earlier run with lighter placeholder masses gave a 14° maximum on
+  "fast"), but then the loop is ~8 times stiffer than designed with the arm upright, close to the limit set
+  by the 1 kHz loop and the velocity filter. A fixed-gain PID has to pick one; a *gain-scheduled* PID
+  (gains scaled by the current inertia) would close much of the gap, and that is half of what computed
+  torque does anyway.
+
+## 6. Limitations and next steps
+
+- Masses are scaled to the reference weight, not from real materials; motors and gearboxes are not in the
+  CAD either. Redo
+  `size_actuators` and `compare_controllers` after the CAD update.
+- The controller's model equals the plant (apart from the friction shape). A robustness test with a wrong
+  model (e.g. ±20 % mass, unknown payload) is the natural next experiment.
+- Not modelled: gearbox backlash and elasticity, motor electrical dynamics (current loop),
+  encoder homing.
+- Cartesian (task-space) control is not needed: trajectories are planned in Cartesian space and converted
+  with IK (`ik_robust.m`), then tracked in joint space.

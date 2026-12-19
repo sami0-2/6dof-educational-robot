@@ -29,11 +29,28 @@ magnetic encoders.
     test.m                  IK through 4 waypoints -> jtraj -> Simscape animation
     run_kinematics.m        IK + Jacobian for one target pose -> Simscape
     circle_down.m           Tool points straight down just outside the base, base turns 360 deg
+    sm_part_poses.m         World pose of every CAD part along the Simscape joint chain
+    scale_smidata_mass.m    Scales the CAD masses to the 50 kg reference weight (NEURA MAiRA)
+    -- dynamics and control (see 04_Docs/Controller_Design.md) --
+    robot_dyn.m             DH model + link masses/inertias from the CAD
+    verify_dynamics.m       Checks robot_dyn / rne_dh torques against Simscape; prints PASS
+    rne_dh.m, dyn_params.m  Toolbox-free inverse dynamics used by the controller
+    actuator_params.m       Stepper, gearbox, friction and encoder data per joint (placeholders)
+    motor_torque_limit.m    Stepper pull-out (torque vs. speed) curve
+    size_actuators.m        Torque needed vs. torque available per joint, plot to 05_Media
+    ref_trajectory.m        Test trajectories: 'hold', 'waypoints', 'fast'
+    control_params.m        PID / computed-torque gains (pole placement)
+    joint_controller.m      The 1 kHz control law (encoder, velocity estimate, PID or CTC)
+    build_arm_control.m     Generates arm_control.slx (torque-driven arm + actuators + controller)
+    simulate_controller.m   One closed-loop run -> errors, torques, saturation
+    compare_controllers.m   PID vs CTC on all trajectories, table + plots to 05_Media
   ros2_ws/                  (planned) ROS 2 Jazzy workspace
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
   Proposal_Template.docx    Blank department proposal template
-05_Media/                   (planned) figures, renders, videos
+  Controller_Design.md      Walkthrough of the dynamics, actuator model and controllers, with results
+05_Media/
+  controller/               Actuator sizing and controller comparison plots, results CSV
 06_Releases/                (planned) submitted deliverables as PDF, YYYY-MM-DD_<Deliverable>.pdf
 ```
 
@@ -96,6 +113,11 @@ verify_dh          % check, prints PASS (errors out on FAIL)
 circle_down        % tool pointing down near the base, base sweeps a full circle
 test               % IK through 4 waypoints, plays the motion in Mechanics Explorer
 run_kinematics     % IK + Jacobian for a single pose
+
+verify_dynamics    % dynamics check, prints PASS
+size_actuators     % motor/gearbox torque check + plot
+compare_controllers % builds arm_control.slx if needed, PID vs computed torque (~10 min)
+r = simulate_controller('ctc', 'waypoints');   % one run; see the returned struct
 ```
 
 Each motion script is standalone: it builds the model, solves IK, creates `q_traj` and runs the simulation.
@@ -111,6 +133,8 @@ Always send joint angles to Simscape through `cfg.toSim(q)`; never feed DH angle
 2. If joints or frames changed, regenerate the model with `smimport('Assem1.xml')`, re-add the
    From Workspace / Demux / Simulink-PS input chain, and re-run `verify_dh`. If it fails, update
    `robot_dh.m` (geometry or `qSimHome`).
+3. Run `scale_smidata_mass` (the export resets every part to 1000 kg/m³), then `verify_dynamics`.
+   `simulate_controller` rebuilds `arm_control.slx` by itself when `Assem1.slx` is newer.
 
 ## Roadmap: what's missing for a complete project
 
@@ -119,21 +143,27 @@ gearbox + magnetic encoder.
 
 **Mechanical / CAD**
 - [ ] Fix the wrist offset in SolidWorks, re-export, run `verify_dh`
-- [ ] Assign real materials. Masses and inertias currently use the default 1000 kg/m³, so all dynamics are placeholders
+- [ ] Assign real materials. For now the CAD masses are scaled uniformly to 50 kg, the NEURA MAiRA's weight
+      (`scale_smidata_mass`), so the dynamics are the right size but the mass distribution is a placeholder
 - [ ] End effector: no gripper or tool exists yet
-- [ ] Joint ranges of motion (no limits anywhere: CAD, Simscape or DH `qlim`)
+- [ ] Joint ranges of motion in the CAD (MATLAB side done: MAiRA-based limits in `robot_dh` `cfg.qlim`,
+      enforced by IK, reference trajectories and hard stops in `arm_control.slx`)
 - [ ] Elbow clearance: upper arm and forearm are in line, so they collide when folded tight
-- [ ] Gearbox and motor envelopes in the CAD
+- [ ] Gearbox and motor envelopes in the CAD (sized: NEMA 34 at J1/J3, NEMA 42 at J2, NEMA 17 at J4-J6;
+      about 17 kg of motors, see `actuator_params.m`)
 
 **MATLAB / Simscape**
 - [x] Verified DH model, IK, trajectory playback
 - [ ] Workspace, singularity and manipulability analysis
-- [ ] Dynamics: compare RTB `rne` with Simscape computed torques; torque/speed per joint along trajectories
-- [ ] Actuator sizing: stepper torque-speed curve × gear ratio vs. required torque (≈15 N·m at the shoulder
-      straight out with placeholder masses, before payload and real materials)
-- [ ] Torque-driven plant: switch joints from motion input to torque input
-- [ ] Joint control: PID → computed torque, with stepper + gearbox + encoder models (quantisation, backlash)
-- [ ] Cartesian control / trajectory tracking metrics, plots and results for the thesis
+- [x] Dynamics: link masses from CAD, RNE model verified against Simscape torques (`verify_dynamics`)
+- [x] Actuator sizing: stepper pull-out curve × gear ratio vs. required torque (`size_actuators`);
+      generic motor data, resized for the 50 kg arm (NEMA 34 / 42 / 17, 15:1 and 10:1 planetary)
+- [x] Torque-driven plant with actuator models (`build_arm_control` → `arm_control.slx`)
+- [x] Joint control: PID + gravity compensation and computed torque, with encoder quantisation,
+      velocity estimation, 1 kHz sampling, torque limits (`compare_controllers`)
+- [x] Tracking metrics and plots (`05_Media/controller`)
+- [ ] Re-run sizing and comparison with real materials and the chosen motors' datasheets
+- [ ] Robustness: wrong model mass / unknown payload; gearbox backlash and elasticity
 
 **ROS 2 Jazzy**
 - [ ] URDF/xacro matching `robot_dh.m` (same zero pose, axes, limits), meshes exported from SolidWorks
