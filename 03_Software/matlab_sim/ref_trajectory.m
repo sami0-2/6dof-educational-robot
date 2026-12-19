@@ -15,7 +15,7 @@ function ref = ref_trajectory(name, dt)
 %
 %   ref fields: name, t (Nx1 s), q, qd, qdd (Nx6, DH joint angles).
 %   Every trajectory starts at rest at ref.q(1,:), which is where the
-%   simulation also starts.
+%   simulation also starts. Errors if any joint leaves cfg.qlim (robot_dh).
 %
 %   See also RUN_CONTROLLER, SIZE_ACTUATORS, JTRAJ.
 
@@ -53,6 +53,15 @@ switch lower(name)
         error('ref_trajectory:name', 'Unknown trajectory "%s".', name);
 end
 ref.name = lower(name);
+
+% Every reference must stay inside the joint limits (arm_control.slx has
+% hard stops there).
+[~, cfg] = robot_dh();
+out = any(ref.q < cfg.qlim(:,1)' | ref.q > cfg.qlim(:,2)', 1);
+if any(out)
+    error('ref_trajectory:limits', 'Trajectory "%s" leaves the joint limits on J%s.', ...
+          ref.name, num2str(find(out)));
+end
 end
 
 function ref = segments(Q, Tseg, dt)

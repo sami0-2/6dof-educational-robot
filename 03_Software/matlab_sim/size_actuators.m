@@ -7,6 +7,11 @@
 %      with what the motor can give AT THAT SPEED (stepper torque falls with
 %      speed, see motor_torque_limit.m).
 %
+%   3. Speed check against the reference robot (NEURA MAiRA max joint speeds,
+%      cfg.qdMaxRef in robot_dh): can each joint run at that speed while
+%      holding its worst-case gravity torque? Constant speed, so no
+%      acceleration torque; a target, not a pass/fail requirement.
+%
 %   Load ratio = needed torque / available torque. Below 1 the motor can do
 %   it; below 0.8 leaves the usual 20 % safety margin.
 %   Saves a torque-speed plot per joint to 05_Media/controller/.
@@ -22,9 +27,9 @@ P   = dyn_params(robot, act, act.payloadMass, act.payloadOffset);
 avail = @(qd) act.G .* act.eta .* ...
         motor_torque_limit(act.G .* qd, act.Tpull0, act.wCorner, act.wMax);  % joint side
 
-%% 1. Static: worst-case gravity torque
+%% 1. Static: worst-case gravity torque (random poses within the joint limits)
 rng(3);
-Qs = (rand(20000, 6) - 0.5) * 2*pi;
+Qs = cfg.qlim(:,1)' + rand(20000, 6) .* diff(cfg.qlim, 1, 2)';
 gMax = zeros(1,6);
 for k = 1:size(Qs,1)
     gMax = max(gMax, abs(rne_dh(Qs(k,:), zeros(1,6), zeros(1,6), P))');
@@ -46,6 +51,17 @@ for k = 1:numel(trajNames)
     res.(trajNames{k}).qd  = ref.qd;
     res.(trajNames{k}).load = max(abs(tau) ./ max(lim, 1e-9));
     res.(trajNames{k}).wMotorPeak = max(abs(ref.qd)) .* act.G;
+end
+
+%% 3. Speed: MAiRA joint speeds while holding the worst gravity torque
+wNoLoad = act.wMax ./ act.G;                     % joint speed where motor torque reaches 0
+availTgt = avail(cfg.qdMaxRef);                  % joint-side torque at the target speed
+speedLoad = gMax ./ max(availTgt, 1e-9);
+wHold = zeros(1,6);                              % top speed that still holds gMax
+for j = 1:6
+    wj = linspace(0, wNoLoad(j), 4000);
+    capJ = act.G(j) * act.eta(j) * motor_torque_limit(act.G(j)*wj, act.Tpull0(j), act.wCorner(j), act.wMax(j));
+    wHold(j) = max([0, wj(capJ >= gMax(j))]);
 end
 
 %% Report
@@ -71,6 +87,20 @@ else
     fprintf('OVERLOAD on: %s\n', strjoin(cfg.jointNames(worst >= 1), ', '));
 end
 
+fprintf('\nSpeed vs. reference robot (NEURA MAiRA), holding the worst static torque:\n');
+fprintf('%-13s %8s %8s %9s %9s %6s %9s\n', 'joint', 'target', 'no-load', 'T avail', 'g max', 'load', 'holds g');
+fprintf('%-13s %8s %8s %9s %9s %6s %9s\n', '', 'deg/s', 'deg/s', 'N*m', 'N*m', '', 'deg/s');
+for j = 1:6
+    fprintf('%-13s %8.0f %8.0f %9.2f %9.2f %6.2f %9.0f\n', cfg.jointNames{j}, rad2deg(cfg.qdMaxRef(j)), ...
+            rad2deg(wNoLoad(j)), availTgt(j), gMax(j), speedLoad(j), rad2deg(wHold(j)));
+end
+slow = wHold < cfg.qdMaxRef;
+if any(slow)
+    fprintf('Below the MAiRA speed on: %s\n', strjoin(cfg.jointNames(slow), ', '));
+else
+    disp('Every joint reaches the MAiRA speed while holding its worst gravity torque.');
+end
+
 %% Plot: torque-speed curve and operating points per joint
 outDir = fullfile('..', '..', '05_Media', 'controller');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -78,12 +108,13 @@ fig = figure('Visible', 'off', 'Position', [100 100 1200 700]);
 tl = tiledlayout(fig, 2, 3, 'TileSpacing', 'compact');
 for j = 1:6
     ax = nexttile(tl); hold(ax, 'on'); grid(ax, 'on');
-    wj = linspace(0, act.wMax(j)/act.G(j), 400);
+    wj = linspace(0, max(wNoLoad(j), 1.1*cfg.qdMaxRef(j)), 400);
     capJ = act.G(j) * act.eta(j) * motor_torque_limit(act.G(j)*wj, act.Tpull0(j), act.wCorner(j), act.wMax(j));
     plot(ax, wj, capJ, 'k-', 'LineWidth', 1.5, 'DisplayName', 'available');
     plot(ax, abs(res.waypoints.qd(:,j)), abs(res.waypoints.tau(:,j)), '.', 'MarkerSize', 3, 'DisplayName', 'waypoints');
     plot(ax, abs(res.fast.qd(:,j)), abs(res.fast.tau(:,j)), '.', 'MarkerSize', 3, 'DisplayName', 'fast');
     yline(ax, gMax(j), ':', 'DisplayName', 'worst static');
+    xline(ax, cfg.qdMaxRef(j), 'r--', 'DisplayName', 'MAiRA speed');
     title(ax, sprintf('J%d %s (G = %d)', j, cfg.jointNames{j}, act.G(j)));
     xlabel(ax, 'joint speed |qd| (rad/s)'); ylabel(ax, 'joint torque (N\cdotm)');
     if j == 1, legend(ax, 'Location', 'northeast'); end

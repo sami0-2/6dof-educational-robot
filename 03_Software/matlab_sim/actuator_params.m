@@ -13,9 +13,20 @@ function act = actuator_params()
 %   A 14-bit magnetic encoder on the motor's rear shaft measures the motor
 %   angle; the joint angle is that divided by the gear ratio.
 %
-%   PLACEHOLDER VALUES: the motor data are typical for generic NEMA 23 /
-%   NEMA 17 hybrid steppers, not a specific datasheet. Replace them with the
-%   chosen parts' datasheet values and re-run size_actuators.
+%   PLACEHOLDER VALUES: the motor data are typical catalogue values for
+%   generic NEMA 42 / 34 / 17 closed-loop hybrid steppers (48-80 V drivers),
+%   not a specific datasheet. Replace them with the chosen parts' datasheet
+%   values and re-run size_actuators.
+%
+%   SIZING (2026-12-20, arm scaled to 50 kg, see scale_smidata_mass): picked by
+%   searching motor x gear ratio with the size_actuators criteria (<= 80 %
+%   load statically and on both test trajectories, and holding the worst
+%   gravity torque at the NEURA MAiRA joint speed, cfg.qdMaxRef):
+%     J1, J3 : NEMA 34 8.5 N*m, 15:1 - every criterion met (J1/J3 share a part)
+%     J2     : NEMA 42 20 N*m, 15:1 - torque met; at full gravity load it
+%              holds only ~73 deg/s with margin (MAiRA: 120). No stepper
+%              in this model meets that: it needs ~300 W at the shoulder.
+%     J4-J6  : NEMA 17, 10:1 (unchanged, well within limits).
 %
 %   See also MOTOR_TORQUE_LIMIT, SIZE_ACTUATORS, CONTROL_PARAMS.
 
@@ -24,15 +35,19 @@ function act = actuator_params()
 % wCorner: speed where torque starts to fall (rad/s, motor)
 % wMax   : speed where torque reaches zero (rad/s, motor)
 % Jm     : rotor inertia (kg*m^2)          mass   : motor mass (kg), for the CAD later
-nema23 = struct('name', "NEMA 23 (2.0 N*m)", 'Thold', 2.0,  'Tpull0', 1.6, ...
-                'wCorner', 30, 'wMax', 160, 'Jm', 4.8e-5, 'mass', 1.0);
+nema42 = struct('name', "NEMA 42 (20 N*m)", 'Thold', 20,  'Tpull0', 16, ...
+                'wCorner', 12, 'wMax', 120, 'Jm', 1.09e-3, 'mass', 8.4);
+nema34 = struct('name', "NEMA 34 (8.5 N*m)", 'Thold', 8.5, 'Tpull0', 6.8, ...
+                'wCorner', 20, 'wMax', 180, 'Jm', 2.7e-4, 'mass', 3.8);
 nema17 = struct('name', "NEMA 17 (0.45 N*m)", 'Thold', 0.45, 'Tpull0', 0.35, ...
                 'wCorner', 40, 'wMax', 150, 'Jm', 6.8e-6, 'mass', 0.35);
-motors = [nema23 nema23 nema23 nema17 nema17 nema17];   % J1..J6
+motors = [nema34 nema42 nema34 nema17 nema17 nema17];   % J1..J6
 
-% --- Gearboxes (planetary) --------------------------------------------
-act.G   = [20 50 20 10 10 10];          % reduction ratio (motor turns per joint turn)
-act.eta = [0.90 0.85 0.90 0.90 0.90 0.90];   % efficiency
+% --- Gearboxes (planetary, two-stage for 15:1) --------------------------
+% Peak output torque G*eta*Tpull0: J2 216 N*m, J1/J3 92 N*m. Choose gearbox
+% frame sizes rated for that (about 120 mm and 90 mm frames).
+act.G   = [15 15 15 10 10 10];          % reduction ratio (motor turns per joint turn)
+act.eta = [0.90 0.90 0.90 0.90 0.90 0.90];   % efficiency
 
 % --- Motor data per joint ---------------------------------------------
 act.motorName = [motors.name];

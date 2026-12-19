@@ -1,5 +1,7 @@
 %VERIFY_DYNAMICS  Check the rigid-body dynamics of robot_dyn.m against Simscape.
 %
+%   Check 0: the CAD masses in Assem1_DataFile.m add up to cfg.massRef
+%            (see scale_smidata_mass; a re-export brings back 1000 kg/m^3).
 %   Check 1: each CAD part must stay rigidly attached to its DH link frame
 %            for random joint angles (validates the part <-> link mapping).
 %   Check 2: drives Assem1.slx along a smooth trajectory that moves all six
@@ -21,6 +23,15 @@ clear; clc;
 Assem1_DataFile;                       % defines smiData
 
 fprintf('Link masses [kg]: %s  (total moving %.2f kg)\n', num2str(dyn.mass, '%7.3f'), sum(dyn.mass));
+
+%% Check 0 - CAD masses scaled to the reference weight (lost on a re-export)
+massTotal = sum([smiData.Solid.mass]);
+massOk = abs(massTotal - cfg.massRef) < 1e-6 * cfg.massRef;
+fprintf('Check 0: total CAD mass %.3f kg, target cfg.massRef %.3f kg\n', massTotal, cfg.massRef);
+if ~massOk
+    error('verify_dynamics:mass', ['FAIL: smiData masses do not add up to cfg.massRef. ' ...
+          'After a re-export run scale_smidata_mass, then this script again.']);
+end
 
 %% Check 1 - parts rigidly attached to their DH link frames
 rng(2);

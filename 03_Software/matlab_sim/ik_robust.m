@@ -7,12 +7,18 @@ function q = ik_robust(robot, T, q0, nTries)
 %   Tries q0 first, then q0 plus random perturbations. Among the solutions
 %   that reach T (pose error < 1e-6), returns the one closest to q0 in
 %   joint space, so the arm stays near the posture you asked for.
-%   Errors if no start converges.
+%   Solutions outside the joint limits (robot.qlim, from robot_dh) are
+%   shifted by 2*pi where that brings them inside, otherwise rejected.
+%   Errors if no start gives a solution within the limits.
 %
 %   See also ROBOT_DH, SERIALLINK/IKINE.
 
 if nargin < 4, nTries = 60; end
 if isa(T, 'SE3'), T = T.T; end
+qlim = robot.qlim;                         % 6x2 [min max], rad
+if ~isequal(size(qlim), [6 2]) || ~any(qlim(:))
+    qlim = repmat([-inf inf], 6, 1);       % no limits set
+end
 
 rng_state = rng; rng(0);                   % repeatable
 wstate = warning('off', 'all');
@@ -34,14 +40,29 @@ for k = 1:nTries
     Tk = robot.fkine(qk).T;
     if norm(Tk - T, 'fro') > 1e-6, continue; end
     qk = q0 + wrapToPi_(qk - q0);              % same angles, nearest to q0
+    [qk, ok] = fit_limits_(qk, qlim);
+    if ~ok, continue; end
     d = norm(qk - q0);
     if d < bestDist, best = qk; bestDist = d; end
     if k == 1, break; end                      % the seed itself worked
 end
 if isempty(best)
-    error('ik_robust: no IK solution found. Target may be out of reach.');
+    error('ik_robust: no IK solution within the joint limits. Target may be out of reach.');
 end
 q = best;
+end
+
+function [q, ok] = fit_limits_(q, qlim)
+% Shift each joint by 0, -2*pi or +2*pi (same pose), keeping the first that fits.
+for j = 1:numel(q)
+    for s = [0 -2*pi 2*pi]
+        if q(j) + s >= qlim(j,1) && q(j) + s <= qlim(j,2)
+            q(j) = q(j) + s;
+            break
+        end
+    end
+end
+ok = all(q(:) >= qlim(:,1) & q(:) <= qlim(:,2));
 end
 
 function a = wrapToPi_(a)

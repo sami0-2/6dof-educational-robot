@@ -32,9 +32,29 @@ function [robot, cfg] = robot_dh()
 %   A fresh export from the FIXED CAD needs no patch; a fresh export from
 %   the unfixed CAD brings the offset back (then set d5 = 0.05 here).
 %
+%   JOINT LIMITS AND SPEEDS (cfg.qlim, cfg.qdMaxRef) come from the NEURA
+%   MAiRA datasheet (2022), the robot this arm is partly based on. MAiRA has
+%   7 axes; its A3 (upper-arm roll) has no counterpart here, so
+%   J1..J6 = A1, A2, A4, A5, A6, A7 (our reading of its layout, not NEURA's).
+%   Both arms have q = 0 straight up, so the ranges are symmetric about it.
+%   qlim is enforced by ik_robust, ref_trajectory and the hard stops in
+%   arm_control.slx; qdMaxRef is only a target, checked by size_actuators.
+%   cfg.massRef (50 kg) is the total arm weight the CAD masses are scaled to
+%   (scale_smidata_mass), MAiRA being 48-53 kg.
+%
 %   Verified against the Simscape joint chain by verify_dh.m.
 %
 %   See also VERIFY_DH, IK_ROBUST, SERIALLINK.
+
+% Joint ranges (deg, symmetric about q = 0) and maximum speeds (deg/s),
+% from MAiRA axes A1, A2, A4, A5, A6, A7 (see JOINT LIMITS above).
+qRangeDeg  = [360 120 150 270 160 360];
+qdMaxDeg   = [120 120 150 200 200 360];
+cfg.qlim     = deg2rad([-qRangeDeg' qRangeDeg']);   % 6x2 [min max], rad
+cfg.qdMaxRef = deg2rad(qdMaxDeg);                   % 1x6, rad/s (target only)
+% Total arm mass, base included (MAiRA: 48-53 kg). scale_smidata_mass scales
+% the CAD masses to it; verify_dynamics checks they still add up to it.
+cfg.massRef  = 50;                                  % kg
 
 % Standard DH:  theta_i = q_i + offset_i
 L(1) = Link('revolute', 'd', 0.185, 'a', 0,    'alpha', -pi/2, 'offset',  0);    % J1 base yaw
@@ -43,6 +63,9 @@ L(3) = Link('revolute', 'd', 0,     'a', 0,    'alpha',  pi/2, 'offset',  pi/2);
 L(4) = Link('revolute', 'd', 0.55,  'a', 0,    'alpha',  pi/2, 'offset',  0);    % J4 forearm roll
 L(5) = Link('revolute', 'd', 0,     'a', 0,    'alpha', -pi/2, 'offset',  0);    % J5 wrist bend (0.05 before CAD fix)
 L(6) = Link('revolute', 'd', 0.10,  'a', 0,    'alpha',  0,    'offset',  0);    % J6 flange roll
+for j = 1:6
+    L(j).qlim = cfg.qlim(j,:);
+end
 
 robot = SerialLink(L, 'name', 'EduArm6');
 

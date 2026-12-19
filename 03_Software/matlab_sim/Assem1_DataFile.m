@@ -123,9 +123,9 @@ smiData.Solid(7).ID = "";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(1).mass = 4.9875924968391452;  % kg
+smiData.Solid(1).mass = 31.375590237937949;  % kg
 smiData.Solid(1).CoM = [0 49.999999999999908 0];  % mm
-smiData.Solid(1).MoI = [23952.081700653842 39591.509239909145 23952.081700653849];  % kg*mm^2
+smiData.Solid(1).MoI = [150676.04285265727 249059.4353087515 150676.04285265729];  % kg*mm^2
 smiData.Solid(1).PoI = [0 0 0];  % kg*mm^2
 smiData.Solid(1).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(1).opacity = 1;
@@ -133,9 +133,9 @@ smiData.Solid(1).ID = "Base*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(2).mass = 0.42001655874119237;  % kg
+smiData.Solid(2).mass = 2.6422101341607376;  % kg
 smiData.Solid(2).CoM = [0 -46.578788956508284 0];  % mm
-smiData.Solid(2).MoI = [405.33345034848577 496.28131188664497 410.2856188276844];  % kg*mm^2
+smiData.Solid(2).MoI = [2549.842685809504 3121.9709898853512 2580.9954331702875];  % kg*mm^2
 smiData.Solid(2).PoI = [0 0 0];  % kg*mm^2
 smiData.Solid(2).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(2).opacity = 1;
@@ -143,19 +143,19 @@ smiData.Solid(2).ID = "Base_joint*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(3).mass = 1.1929735829734316;  % kg
+smiData.Solid(3).mass = 7.5046729113856516;  % kg
 smiData.Solid(3).CoM = [0 275.00000000000006 0];  % mm
-smiData.Solid(3).MoI = [36489.319821807185 384.76156821556685 36482.477701544551];  % kg*mm^2
-smiData.Solid(3).PoI = [0 0.012562499160509468 -0.0051790712440987954];  % kg*mm^2
+smiData.Solid(3).MoI = [229544.40394151001 2420.4305606940952 229501.36202061226];  % kg*mm^2
+smiData.Solid(3).PoI = [0 0.079027271428926543 -0.032580131049381518];  % kg*mm^2
 smiData.Solid(3).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(3).opacity = 1;
 smiData.Solid(3).ID = "Shoulder*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(4).mass = 0.098174770424681035;  % kg
+smiData.Solid(4).mass = 0.61759082573416668;  % kg
 smiData.Solid(4).CoM = [0 25.000000000000007 0];  % mm
-smiData.Solid(4).MoI = [35.792885050664971 30.679615757712831 35.792885050664971];  % kg*mm^2
+smiData.Solid(4).MoI = [225.16332188224831 192.99713304192713 225.16332188224831];  % kg*mm^2
 smiData.Solid(4).PoI = [0 0 0];  % kg*mm^2
 smiData.Solid(4).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(4).opacity = 1;
@@ -163,30 +163,30 @@ smiData.Solid(4).ID = "Wrist_pitch*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(5).mass = 0.15468333499875006;  % kg
+smiData.Solid(5).mass = 0.97307086307355772;  % kg
 smiData.Solid(5).CoM = [0.00018924858840689695 37.10801566696729 1.5849471545263391e-05];  % mm
-smiData.Solid(5).MoI = [93.345064052545084 54.320727205441671 89.970559615137759];  % kg*mm^2
-smiData.Solid(5).PoI = [0.00051882907318194515 8.7821172781740966e-05 0.00035238008928740615];  % kg*mm^2
+smiData.Solid(5).MoI = [587.20845423975732 341.71694646362221 565.9803630211394];  % kg*mm^2
+smiData.Solid(5).PoI = [0.0032638128343488908 0.00055245915402296738 0.0022167274685123929];  % kg*mm^2
 smiData.Solid(5).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(5).opacity = 1;
 smiData.Solid(5).ID = "Wrist_roll*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(6).mass = 0.15468391713078719;  % kg
+smiData.Solid(6).mass = 0.97307452510815118;  % kg
 smiData.Solid(6).CoM = [-0.00018924787619564298 12.891886664063041 1.5849411898558888e-05];  % mm
-smiData.Solid(6).MoI = [93.346214908602633 54.32094550495561 89.969990525699146];  % kg*mm^2
-smiData.Solid(6).PoI = [-0.00051882931263261386 -0.0021230564763210511 0.00035238294841258478];  % kg*mm^2
+smiData.Solid(6).MoI = [587.2156939627514 341.71831972659487 565.97678303399209];  % kg*mm^2
+smiData.Solid(6).PoI = [-0.0032638143406680353 -0.013355571870649965 0.0022167454544926228];  % kg*mm^2
 smiData.Solid(6).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(6).opacity = 1;
 smiData.Solid(6).ID = "Wrist_yaw*:*Default";
 
 %Inertia Type - Custom
 %Visual Properties - Simple
-smiData.Solid(7).mass = 0.94008039099709417;  % kg
+smiData.Solid(7).mass = 5.9137905025997917;  % kg
 smiData.Solid(7).CoM = [-3.0024028390223886e-07 260.59052319567149 0];  % mm
-smiData.Solid(7).MoI = [18113.093041684777 294.64081353903816 18114.838816311589];  % kg*mm^2
-smiData.Solid(7).PoI = [0 0.011158238890869605 -0.00011295495581018357];  % kg*mm^2
+smiData.Solid(7).MoI = [113944.55051765133 1853.5053613205575 113955.53271184087];  % kg*mm^2
+smiData.Solid(7).PoI = [0 0.070193451337257254 -0.00071056895909012477];  % kg*mm^2
 smiData.Solid(7).color = [0.792156862745098 0.81960784313725488 0.93333333333333335];
 smiData.Solid(7).opacity = 1;
 smiData.Solid(7).ID = "Elbow*:*Default";

@@ -16,9 +16,12 @@ function [robot, cfg, dyn] = robot_dyn()
 %     1 Base_joint, 2 Shoulder, 3 Elbow, 4 Wrist_roll, 5 Wrist_yaw, 6 Wrist_pitch.
 %   The fixed Base part carries no load and is ignored.
 %
-%   NOTE: the CAD has no materials assigned, so all masses come from the
-%   default 1000 kg/m^3 density. Results are placeholders until real materials
-%   are set in SolidWorks and the model is re-exported.
+%   NOTE: the CAD has no materials assigned, so smimport uses 1000 kg/m^3.
+%   Assem1_DataFile.m is scaled by scale_smidata_mass to a total of
+%   cfg.massRef = 50 kg (the NEURA MAiRA's weight), i.e. one uniform density
+%   of about 6300 kg/m^3 standing in for structure + motors + gearboxes.
+%   Results stay placeholders until real materials and drive masses are in
+%   the CAD.
 %
 %   Verified against Simscape computed torques by verify_dynamics.m.
 %
