@@ -6,7 +6,9 @@ the roadmap of what is still missing.
 ## What this is
 BSc thesis (AASTU, Electromechanical Eng.): a 6-DOF all-revolute robot arm.
 SolidWorks CAD → Simscape Multibody export → MATLAB kinematics (Peter Corke Robotics Toolbox, `SerialLink`)
-→ controller design in Simulink, and a ROS 2 simulation. Not a git repository.
+→ controller design in Simulink, and a ROS 2 simulation. Git repository (branch `main`, no remote yet);
+binaries (`*.SLDPRT/SLDASM/STEP/slx/docx`) go through Git LFS (`.gitattributes`). Git for Windows is at
+`C:\Program Files\Git\cmd`; shells started before its install need it added to PATH.
 
 ## Project decisions (confirmed by the user, 2026-12-16)
 - **Size is intentional**: about 1.2 m reach, 1.385 m tall. Don't "fix" it to desktop scale.

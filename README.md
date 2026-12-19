@@ -149,4 +149,5 @@ gearbox + magnetic encoder.
 **Documentation / project**
 - [ ] Proposal text (`04_Docs` is still the template): problem, objectives, literature, method, timeline, budget, references
 - [ ] Figures and videos in `05_Media`, deliverables in `06_Releases`
-- [ ] Version control (git, with Git LFS for SolidWorks/STEP files)
+- [x] Version control (git, with Git LFS for SolidWorks/STEP/Simulink/Word files)
+- [ ] Remote backup (e.g. a private GitHub repository)
