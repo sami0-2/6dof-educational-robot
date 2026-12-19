@@ -1,0 +1,22 @@
+# MATLAB / Simulink build and cache files (regenerated automatically)
+slprj/
+*.slxc
+*.asv
+*.autosave
+*.mex*
+codegen/
+
+# SolidWorks / Office lock and backup files
+~$*
+*.SLDBAK
+*.bak
+
+# ROS 2 build output (for the future 03_Software/ros2_ws)
+build/
+install/
+log/
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store

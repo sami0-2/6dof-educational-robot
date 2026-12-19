@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<SimscapeMultibodyImportXML version="2.0" xmlns="urn:mathworks:SimscapeMultibody:import" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<Created by="" on="12/15/26||15:32:03" using="Simscape Multibody Link Version 7.4" from="SolidWorks 32.1.0"/>
+<ModelUnits mass="kilogram" length="millimeter"/>
+<DataUnits mass="kilogram" length="meter"/>
+<RootAssembly name="Assem1" uid="Assem1" version="449">
+<AssemblyFile name="Assem1.SLDASM" type="SolidWorks Assembly"/>
+<InstanceTree>
+<Instance name="Wrist_roll-1" uid="Wrist_roll-1" entityUid="Wrist_roll*:*Default">
+<Transform>
+<Rotation>1 0 0 0 1 0 0 0 1</Rotation>
+<Translation>0 1.2349999999999999 0</Translation>
+</Transform>
+</Instance>
+<Instance name="Wrist_pitch-1" uid="Wrist_pitch-1" entityUid="Wrist_pitch*:*Default">
+<Transform>
+<Rotation>0.99999918176474845 -1.6628492201262e-16 -0.0012792458066300139 1.6628463835088262e-16 0.99999999999999989 0 0.0012792458066300141 0 0.99999918176474833</Rotation>
+<Translation>0 1.3350000000000002 0.049999999999999982</Translation>
+</Transform>
+</Instance>
+<Instance name="Base-1" uid="Base-1" grounded="true" entityUid="Base*:*Default">
+<Transform>
+<Rotation>-0.56640623692482606 0 -0.82412618862202036 0 1 0 0.82412618862202036 0 -0.56640623692482606</Rotation>
+<Translation>0 0 0</Translation>
+</Transform>
+</Instance>
+<Instance name="Shoulder-1" uid="Shoulder-1" entityUid="Shoulder*:*Default">
+<Transform>
+<Rotation>-1 0 0 0 1 0 0 0 -1</Rotation>
+<Translation>0 0.1849999999999998 0</Translation>
+</Transform>
+</Instance>
+<Instance name="Base_joint-1" uid="Base_joint-1" entityUid="Base_joint*:*Default">
+<Transform>
+<Rotation>-1.0000000000000002 0 -1.1102230246251565e-16 0 1 0 1.1102230246251565e-16 0 -1.0000000000000002</Rotation>
+<Translation>0 0.17499999999999979 0</Translation>
+</Transform>
+</Instance>
+<Instance name="Elbow-2" uid="Elbow-2" entityUid="Elbow*:*Default">
+<Transform>
+<Rotation>1 0 0 0 1 0 0 0 1</Rotation>
+<Translation>0 0.73499999999999976 0</Translation>
+</Transform>
+</Instance>
+<Instance name="Wrist_yaw-1" uid="Wrist_yaw-1" entityUid="Wrist_yaw*:*Default">
+<Transform>
+<Rotation>1 0 0 0 1 0 0 0 1</Rotation>
+<Translation>0 1.2849999999999999 0.049999999999999968</Translation>
+</Transform>
+</Instance>
+</InstanceTree>
+<Constraints>
+<Concentric name="Concentric3">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Base-1</Uid>
+</InstancePath>
+<Position>0 0.099999999999999811 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Base_joint-1</Uid>
+</InstancePath>
+<Position>0 -0.024999999999999994 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+</Concentric>
+<Coincident name="Coincident9">
+<ConstraintGeometry geomType="point">
+<InstancePath>
+<Uid>Shoulder-1</Uid>
+</InstancePath>
+<Position>0 0.55000000000000004 0</Position>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="point">
+<InstancePath>
+<Uid>Elbow-2</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+</ConstraintGeometry>
+</Coincident>
+<Concentric name="Concentric7">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Shoulder-1</Uid>
+</InstancePath>
+<Position>0 0.55000000000000004 0.025000000000000005</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Elbow-2</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+</Concentric>
+<Concentric name="Concentric8">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Elbow-2</Uid>
+</InstancePath>
+<Position>0 0.50000000000000011 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Wrist_roll-1</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+</Concentric>
+<Parallel name="Parallel6">
+<ConstraintGeometry geomType="line">
+<InstancePath>
+<Uid>Elbow-2</Uid>
+</InstancePath>
+<Position>0 0.60243765768158275 0</Position>
+<Axis>0 -1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="line">
+<InstancePath>
+<Uid>Wrist_roll-1</Uid>
+</InstancePath>
+<Position>0 0.08449168769087767 0</Position>
+<Axis>0 -1 0</Axis>
+</ConstraintGeometry>
+</Parallel>
+<Coincident name="Coincident11">
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Elbow-2</Uid>
+</InstancePath>
+<Position>0 0.50000000000000011 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Wrist_roll-1</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+<Axis>0 -1 0</Axis>
+</ConstraintGeometry>
+</Coincident>
+<Concentric name="Concentric9">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Wrist_roll-1</Uid>
+</InstancePath>
+<Position>0 0.050000000000000044 0.025000000000000001</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Wrist_yaw-1</Uid>
+</InstancePath>
+<Position>0 0 -0.025000000000000001</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+</Concentric>
+<Coincident name="Coincident12">
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Wrist_roll-1</Uid>
+</InstancePath>
+<Position>0 0.050000000000000044 0.025000000000000001</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Wrist_yaw-1</Uid>
+</InstancePath>
+<Position>0 0 -0.025000000000000001</Position>
+<Axis>0 0 -1</Axis>
+</ConstraintGeometry>
+</Coincident>
+<Coincident name="Coincident13">
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Wrist_yaw-1</Uid>
+</InstancePath>
+<Position>0 0.050000000000000044 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Wrist_pitch-1</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+<Axis>0 -0.99999999999999989 0</Axis>
+</ConstraintGeometry>
+</Coincident>
+<Concentric name="Concentric10">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Wrist_yaw-1</Uid>
+</InstancePath>
+<Position>0 0.050000000000000044 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Wrist_pitch-1</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+<Axis>0 0.99999999999999989 0</Axis>
+</ConstraintGeometry>
+</Concentric>
+<Coincident name="Coincident19">
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Base-1</Uid>
+</InstancePath>
+<Position>0 0.099999999999999811 0</Position>
+<Axis>0 1 0</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="plane">
+<InstancePath>
+<Uid>Base_joint-1</Uid>
+</InstancePath>
+<Position>0 -0.075000000000000011 0</Position>
+<Axis>0 -1 0</Axis>
+</ConstraintGeometry>
+</Coincident>
+<Coincident name="Coincident20">
+<ConstraintGeometry geomType="point">
+<InstancePath>
+<Uid>Base_joint-1</Uid>
+</InstancePath>
+<Position>0 0.010000000000000009 0</Position>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="point">
+<InstancePath>
+<Uid>Shoulder-1</Uid>
+</InstancePath>
+<Position>0 0 0</Position>
+</ConstraintGeometry>
+</Coincident>
+<Concentric name="Concentric11">
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Base_joint-1</Uid>
+</InstancePath>
+<Position>0 0.010000000000000009 0</Position>
+<Axis>0 0 1.0000000000000002</Axis>
+</ConstraintGeometry>
+<ConstraintGeometry geomType="circle">
+<InstancePath>
+<Uid>Shoulder-1</Uid>
+</InstancePath>
+<Position>0 0 0.025000000000000005</Position>
+<Axis>0 0 1</Axis>
+</ConstraintGeometry>
+</Concentric>
+</Constraints>
+</RootAssembly>
+<Assemblies>
+</Assemblies>
+<Parts>
+<Part name="Base" uid="Base*:*Default" version="121">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Base.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>4.9875924968391461</Mass>
+<CenterOfMass>0 0.049999999999999913 0</CenterOfMass>
+<Inertia>0.023952081700653841 0.039591509239909145 0.023952081700653848 0 0 0</Inertia>
+</MassProperties>
+<GeometryFile name="Base_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Base_joint" uid="Base_joint*:*Default" version="152">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Base_joint.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>0.42001655874119237</Mass>
+<CenterOfMass>0 -0.046578788956508285 0</CenterOfMass>
+<Inertia>0.00040533345034848579 0.00049628131188664498 0.00041028561882768439 0 0 0</Inertia>
+</MassProperties>
+<GeometryFile name="Base_joint_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Elbow" uid="Elbow*:*Default" version="143">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Elbow.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>0.94008039099709417</Mass>
+<CenterOfMass>-3.0024028390223886e-10 0.2605905231956715 0</CenterOfMass>
+<Inertia>0.018113093041684777 0.00029464081353903815 0.018114838816311589 0 1.1158238890869605e-08 -1.1295495581018357e-10</Inertia>
+</MassProperties>
+<GeometryFile name="Elbow_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Shoulder" uid="Shoulder*:*Default" version="123">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Shoulder.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>1.1929735829734316</Mass>
+<CenterOfMass>0 0.27500000000000008 0</CenterOfMass>
+<Inertia>0.036489319821807184 0.00038476156821556684 0.036482477701544551 0 1.2562499160509468e-08 -5.179071244098795e-09</Inertia>
+</MassProperties>
+<GeometryFile name="Shoulder_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Wrist_pitch" uid="Wrist_pitch*:*Default" version="106">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Wrist_pitch.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>0.098174770424681035</Mass>
+<CenterOfMass>0 0.025000000000000008 0</CenterOfMass>
+<Inertia>3.5792885050664971e-05 3.0679615757712833e-05 3.5792885050664971e-05 0 0 0</Inertia>
+</MassProperties>
+<GeometryFile name="Wrist_pitch_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Wrist_roll" uid="Wrist_roll*:*Default" version="112">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Wrist_roll.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>0.15468333499875006</Mass>
+<CenterOfMass>1.8924858840689696e-07 0.037108015666967288 1.5849471545263391e-08</CenterOfMass>
+<Inertia>9.3345064052545082e-05 5.4320727205441672e-05 8.9970559615137752e-05 5.1882907318199481e-10 8.7821172781740962e-11 3.5238008928740615e-10</Inertia>
+</MassProperties>
+<GeometryFile name="Wrist_roll_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+<Part name="Wrist_yaw" uid="Wrist_yaw*:*Default" version="112">
+<ModelUnits mass="kilogram" length="millimeter"/>
+<PartFile name="Wrist_yaw.SLDPRT" type="SolidWorks Part"/>
+<MassProperties>
+<Mass>0.15468391713078719</Mass>
+<CenterOfMass>-1.8924787619564299e-07 0.012891886664063041 1.5849411898558888e-08</CenterOfMass>
+<Inertia>9.3346214908602629e-05 5.4320945504955608e-05 8.9969990525699147e-05 -5.1882931263261385e-10 -2.1230564763210509e-09 3.5238294841258476e-10</Inertia>
+</MassProperties>
+<GeometryFile name="Wrist_yaw_Default_sldprt.STEP" type="STEP"/>
+<VisualProperties>
+<Ambient r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Diffuse r="0.792156862745098" g="0.81960784313725488" b="0.93333333333333335" a="1"/>
+<Specular r="0.396078431372549" g="0.40980392156862744" b="0.46666666666666667" a="1"/>
+<Emissive r="0" g="0" b="0" a="1"/>
+<Shininess>0.3125</Shininess>
+</VisualProperties>
+</Part>
+</Parts>
+</SimscapeMultibodyImportXML>
