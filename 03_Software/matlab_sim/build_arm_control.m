@@ -34,6 +34,8 @@
 %     q0_sim_deg 1x6 initial Simscape joint angles, deg
 %     qlim_sim_deg 6x2 joint hard stops [lower upper], Simscape angles, deg
 %                (cfg.qlim from robot_dh, shifted by cfg.qSimHome)
+%     payload_mass point mass on the flange, kg (robustness tests; ~0 = none)
+%     payload_pos  1x3 its position in J6's follower frame, m
 %
 %   Run from this folder:  build_arm_control
 %
@@ -140,6 +142,20 @@ for j = 1:6
     add_line(mdl, P(fr).LConn(1), P(rmi).RConn(2));        % friction R -> shaft
     add_line(mdl, P(fr).RConn(1), P(gnd).LConn(1));        % friction C -> frame
 end
+
+%% 2b. Payload: point mass on the flange (robustness tests)
+% Rigid Transform + point-mass Inertia on J6's follower frame, the same frame
+% the Transform Sensor measures. Mass and position come from the workspace.
+sens = find_system(mdl, 'SearchDepth', 1, 'Regexp', 'on', 'Name', '^Transform\s*Sensor');
+assert(isscalar(sens),'Expected one Transform Sensor in %s', mdl);
+pyOff = add_block('sm_lib/Frames and Transforms/Rigid Transform', [mdl '/Payload_offset'], ...
+                  'TranslationMethod', 'Cartesian', 'TranslationCartesianOffset', 'payload_pos', ...
+                  'TranslationCartesianOffsetUnits', 'm');
+pyMass = add_block('sm_lib/Body Elements/Inertia', [mdl '/Payload'], ...
+                   'InertiaType', 'PointMass', 'Mass', 'payload_mass', 'MassUnits', 'kg');
+add_line(mdl, get_param(sens{1}, 'PortHandles').RConn(1), get_param(pyOff, 'PortHandles').LConn(1));
+phM = get_param(pyMass, 'PortHandles');               % Inertia has one frame port
+add_line(mdl, get_param(pyOff, 'PortHandles').RConn(1), [phM.LConn phM.RConn]);
 
 %% 3. Simulink side: reference, controller, delay, logging
 add_block('simulink/Signal Routing/Mux', [mdl '/MuxQ'], 'Inputs', '6');

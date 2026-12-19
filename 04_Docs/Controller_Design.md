@@ -197,13 +197,65 @@ Arm at 50 kg, drives as in section 2, bandwidth 4 Hz, 0.5 kg payload not include
   (gains scaled by the current inertia) would close much of the gap, and that is half of what computed
   torque does anyway.
 
+### 5b. Robustness: what if the model is wrong?
+
+Both controllers lean on the model: PID for gravity, computed torque for everything. On the real arm the
+link masses are CAD estimates, and the controller doesn't know what the gripper is holding.
+`robustness_test.m` keeps the simulated arm as the truth and gives the controller wrong beliefs:
+
+| case | what the controller believes |
+|---|---|
+| exact | the truth (reference) |
+| mass −20 % / +20 % | every link 20 % lighter / heavier than it is |
+| payload | no payload, but the 0.5 kg design payload sits 50 mm past the flange |
+| mass −20 % + payload | both: the arm is heavier than believed everywhere |
+
+The payload is a point mass added to the simulated arm (`build_arm_control`, section 2b). Check: when
+the controller is told about it, tracking is as good as without payload (0.107 vs 0.110 mm), and the
+extra holding torque at J2/J3 matches the model to three digits.
+
+Worst tool error (mm). Full table: `05_Media/controller/robustness.csv`; plots: `robustness_summary.png`,
+`robustness_tool_error.png`.
+
+| run | exact | mass −20 % | mass +20 % | payload | −20 % + payload |
+|---|---|---|---|---|---|
+| PID / hold | 0.25 | 7.5 | 5.1 | 5.3 | 14.7 |
+| CTC / hold | 0.11 | 1.3 | 0.80 | 2.8 | 4.5 |
+| PID / waypoints | 40 | 41 | 39 | 46 | 50 |
+| CTC / waypoints | 0.13 | 1.2 | 0.77 | 1.7 | 3.2 |
+| CTC / fast | 0.36 | 0.57 | 0.85 | 2.4 | 3.7 |
+
+No motor saturated in any of these runs (peak torque use ≤ 61 %).
+
+**What the numbers say**
+
+- **Computed torque degrades gracefully.** A 20 % mass error costs about 1 mm; the worst combination costs
+  under 4 mm. Even then it is more than 10 times better than PID *with a perfect model* on every moving
+  trajectory (3.2 mm vs 40 mm on waypoints).
+- **When the model is wrong, most of the error is at the start of a hold** (`robustness_tool_error.png`):
+  at t = 0 the gravity compensation is off, so the arm sags until the integral term has built up the
+  missing torque. Computed torque recovers in about 0.3 s, the softer PID in about 2 s, oscillating as it
+  does. Once settled, both are back below 0.1 mm. That is what the integral term is for.
+- **An unknown payload hurts more than a 20 % link-mass error**, and almost all of it shows at the wrist
+  bend J5 (3.4° there, against < 0.02° at the shoulder). The reason is the feedback stiffness. With pole
+  placement the restoring torque per radian is `Kp·M`, and the wrist's inertia `M` is tiny. For J5:
+  3·(2π·4)²·0.005 ≈ 10 N·m/rad, while the payload adds 0.5 kg · 9.81 · 0.1 m ≈ 0.5 N·m. So 0.05 rad ≈ 3°
+  of sag before the integral catches up. The big joints have the opposite situation: large `M`, so a large
+  stiffness.
+- **The PID barely notices model errors when moving**: its 40 mm error comes from lagging at J1 (section 5),
+  which a better gravity model does not fix.
+
+**What a real robot does about it:** the operator enters the tool and payload mass (every industrial arm
+has a "payload" setting), so the model knows it. The `payload` vs `exact` difference here is the price of
+forgetting to. A further step is to estimate the payload automatically from the holding torques.
+
 ## 6. Limitations and next steps
 
 - Masses are scaled to the reference weight, not from real materials; motors and gearboxes are not in the
   CAD either. Redo
-  `size_actuators` and `compare_controllers` after the CAD update.
-- The controller's model equals the plant (apart from the friction shape). A robustness test with a wrong
-  model (e.g. ±20 % mass, unknown payload) is the natural next experiment.
+  `size_actuators`, `compare_controllers` and `robustness_test` after the CAD update.
+- Robustness was tested for link-mass errors and an unknown payload (section 5b). Not tested: wrong
+  friction, wrong centre-of-mass positions, wrong rotor inertia.
 - Not modelled: gearbox backlash and elasticity, motor electrical dynamics (current loop),
   encoder homing.
 - Cartesian (task-space) control is not needed: trajectories are planned in Cartesian space and converted

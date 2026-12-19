@@ -44,6 +44,7 @@ magnetic encoders.
     build_arm_control.m     Generates arm_control.slx (torque-driven arm + actuators + controller)
     simulate_controller.m   One closed-loop run -> errors, torques, saturation
     compare_controllers.m   PID vs CTC on all trajectories, table + plots to 05_Media
+    robustness_test.m       Both controllers with a wrong model (link masses ±20 %, unknown payload)
   ros2_ws/                  (planned) ROS 2 Jazzy workspace
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
@@ -117,6 +118,7 @@ run_kinematics     % IK + Jacobian for a single pose
 verify_dynamics    % dynamics check, prints PASS
 size_actuators     % motor/gearbox torque check + plot
 compare_controllers % builds arm_control.slx if needed, PID vs computed torque (~10 min)
+robustness_test    % both controllers with a wrong model / unknown payload (~20 min)
 r = simulate_controller('ctc', 'waypoints');   % one run; see the returned struct
 ```
 
@@ -163,7 +165,8 @@ gearbox + magnetic encoder.
       velocity estimation, 1 kHz sampling, torque limits (`compare_controllers`)
 - [x] Tracking metrics and plots (`05_Media/controller`)
 - [ ] Re-run sizing and comparison with real materials and the chosen motors' datasheets
-- [ ] Robustness: wrong model mass / unknown payload; gearbox backlash and elasticity
+- [x] Robustness: wrong link masses (±20 %) and unknown payload (`robustness_test`)
+- [ ] Gearbox backlash and elasticity; wrong friction / centre-of-mass in the controller model
 
 **ROS 2 Jazzy**
 - [ ] URDF/xacro matching `robot_dh.m` (same zero pose, axes, limits), meshes exported from SolidWorks

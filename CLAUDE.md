@@ -43,7 +43,8 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - `01_Hardware/` – SolidWorks files only (`Assem1.SLDASM` + 7 parts). Binary; do not edit.
 - `02_Electronics/`, `06_Releases/` – only a README.md each for now (git can't track empty folders).
   `02_Electronics` planned: motor/driver/encoder selection, wiring, power, BOM.
-- `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators` and `compare_controllers`.
+- `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators`, `compare_controllers` and
+  `robustness_test`.
 - `03_Software/matlab_sim/` – the ONLY copy of the MATLAB simulation: `Assem1.xml` export, STEP files,
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) A ROS 2 workspace doesn't exist yet. If you create
@@ -85,9 +86,14 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - The controller block gets Simscape angles and subtracts `ctrl.qSimHome` itself; everything else is DH.
 - Simulink struct parameters (`ctrl`, `act`) must be numeric: `simulate_controller` removes the text fields
   `ctrl.name` and `act.motorName` by name, so a new text field must be removed there too.
-- `simulate_controller(type, traj[, bandwidthHz])` runs one case (`'pid'|'ctc'` × `'hold'|'waypoints'|'fast'`);
+- `simulate_controller(type, traj[, bandwidthHz[, opts]])` runs one case (`'pid'|'ctc'` × `'hold'|'waypoints'|'fast'`);
   `compare_controllers` runs all six (~10 min) and writes
   `05_Media/controller/`. One run is ~30-60 s plus MATLAB start-up.
+- Robustness: `opts.model` is the controller's BELIEF (`control_params` 3rd arg: `massScale` on link m/I,
+  known `payloadMass`); `opts.payloadMass` is the payload really on the simulated arm (workspace
+  `payload_mass`/`payload_pos`, a point mass on J6's follower frame, the same frame as the Transform Sensor;
+  that frame is the part's `F` port, not the part origin; `sm_part_poses` 3rd output). `robustness_test`
+  runs all cases (~20 min).
 
 ## Kinematics: rules that must hold
 - DH `q = 0` is the CAD pose (arm straight up). Simscape angles are `cfg.toSim(q) = q + cfg.qSimHome`,

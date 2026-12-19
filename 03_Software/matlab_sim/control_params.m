@@ -1,9 +1,19 @@
-function C = control_params(type, bandwidthHz)
+function C = control_params(type, bandwidthHz, model)
 %CONTROL_PARAMS  Gains and settings for joint_controller.m.
 %
 %   C = control_params('pid')        % PID + gravity compensation (independent joint)
 %   C = control_params('ctc')        % computed-torque control (model based)
 %   C = control_params(type, bandwidthHz)   % default bandwidth 4 Hz
+%   C = control_params(type, bandwidthHz, model)
+%
+%   model : what the controller BELIEVES about the arm (robustness tests).
+%     model.massScale   : factor on every link mass and inertia (default 1 =
+%                         exact; 0.8 = controller thinks links are 20 % lighter)
+%     model.payloadMass : payload the controller knows about, kg (default 0)
+%     model.payloadOffset : its distance past the flange face, m (default
+%                         act.payloadOffset)
+%   Motor data (rotor inertia, friction) are taken as known: they come from
+%   datasheets, the link masses come from the CAD estimate.
 %
 %   TUNING RULE (pole placement)
 %   Target: each joint error behaves like  e''' + 3w e'' + 3w^2 e' + w^3 e = 0,
@@ -32,8 +42,17 @@ function C = control_params(type, bandwidthHz)
 %   See also JOINT_CONTROLLER, ACTUATOR_PARAMS, RUN_CONTROLLER.
 
 if nargin < 2, bandwidthHz = 4; end
-[robot, cfg] = robot_dyn();
 act   = actuator_params();
+if nargin < 3, model = struct(); end
+if ~isfield(model, 'massScale'), model.massScale = 1; end
+if ~isfield(model, 'payloadMass'), model.payloadMass = 0; end
+if ~isfield(model, 'payloadOffset'), model.payloadOffset = act.payloadOffset; end
+
+[robot, cfg] = robot_dyn();
+for i = 1:robot.n                      % the controller's (possibly wrong) belief
+    robot.links(i).m = model.massScale * robot.links(i).m;
+    robot.links(i).I = model.massScale * robot.links(i).I;
+end
 C.qSimHome = cfg.qSimHome;             % Simscape angle = DH angle + qSimHome
 
 switch lower(type)
@@ -57,7 +76,7 @@ C.uMax = act.Tpull0;                   % driver current limit, as motor torque (
 % --- Controller model ---------------------------------------------------
 % Rigid body + rotor inertia, no friction: friction is fed forward separately
 % from the DESIRED velocity (the measured one is too noisy near zero).
-C.P = dyn_params(robot, act);
+C.P = dyn_params(robot, act, model.payloadMass, model.payloadOffset);
 C.P.B = zeros(1,6); C.P.Tc = zeros(1,6);
 C.B   = act.B;  C.Tc = act.Tc;  C.wTc = 0.01;
 
