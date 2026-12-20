@@ -53,7 +53,12 @@ magnetic encoders.
     tool_object_forces.m    Gripper hold and table contact on the cube (inside arm_control.slx)
     spray_deposit.m         Paint thickness on the canvas from the nozzle's motion
     run_tasks.m             Both tasks with PID and computed torque, results + plots
-  ros2_ws/                  (planned) ROS 2 Jazzy workspace
+    -- ROS 2 --
+    export_urdf.m           Generates the URDF from robot_dh, the CAD part poses/masses and the drives
+    verify_urdf.m           Checks the URDF against robot_dh / robot_dyn and the meshes; prints PASS
+  ros2_ws/                  ROS 2 Jazzy workspace (sources; built in WSL, see below)
+    step_to_stl.sh          STEP parts -> STL meshes (metres, part frames), run in WSL
+    src/eduarm_description/ URDF (generated) + xacro, meshes, RViz config, display.launch.py
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
   Proposal_Template.docx    Blank department proposal template
@@ -139,6 +144,23 @@ Always send joint angles to Simscape through `cfg.toSim(q)`; never feed DH angle
 > Robotics Toolbox ones, so RTB's `trotx(pi)` silently rotates by pi **degrees**. Use `tr_rot('x', a)`
 > (radians) in this project. Check with `which -all rotx`.
 
+### ROS 2 Jazzy (WSL)
+
+Packages: `ros-jazzy-desktop`, `ros-jazzy-ros-gz`, `ros-jazzy-ros2-control`, `ros-jazzy-ros2-controllers`,
+`ros-jazzy-gz-ros2-control`, `ros-jazzy-moveit`, `ros-jazzy-pick-ik`, and `gmsh` for the meshes.
+The workspace sources live in this repository; they are built in the Linux file system:
+
+```bash
+mkdir -p ~/eduarm_ws && ln -s /mnt/c/<path to repo>/03_Software/ros2_ws/src ~/eduarm_ws/src   # once
+cd ~/eduarm_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
+source install/setup.bash
+ros2 launch eduarm_description display.launch.py      # RViz + joint sliders
+```
+
+The URDF is generated, never edited by hand: in MATLAB run `export_urdf` then `verify_urdf` (must print
+PASS). After a SolidWorks re-export also run `bash 03_Software/ros2_ws/step_to_stl.sh` in WSL first.
+Additions such as ros2_control or a gripper go in `urdf/eduarm.urdf.xacro`.
+
 ### Re-exporting from SolidWorks
 
 1. In SolidWorks: *Tools → Simscape Multibody Link → Export → Simscape Multibody* into `03_Software/matlab_sim`.
@@ -180,11 +202,12 @@ gearbox + magnetic encoder.
 - [ ] Gearbox backlash and elasticity; wrong friction / centre-of-mass in the controller model
 
 **ROS 2 Jazzy**
-- [ ] URDF/xacro matching `robot_dh.m` (same zero pose, axes, limits), meshes exported from SolidWorks
-- [ ] RViz visualisation (`robot_state_publisher`, `joint_state_publisher_gui`)
+- [x] URDF/xacro generated from `robot_dh.m` (same zero pose, axes, limits, CAD inertia), meshes from the
+      STEP files (`export_urdf`, `verify_urdf`)
+- [x] RViz visualisation (`robot_state_publisher`, `joint_state_publisher_gui`)
 - [ ] `ros2_control` + Gazebo Harmonic (`gz_ros2_control`, `joint_trajectory_controller`)
 - [ ] MoveIt 2 configuration (planning, collision checking)
-- [ ] Cross-check: ROS 2 forward kinematics vs `robot_dh.m`
+- [x] Cross-check: ROS 2 forward kinematics vs `robot_dh.m` (`verify_urdf`, and TF `tool0` matches `fkine`)
 
 **Electronics (`02_Electronics`, specification level)**
 - [ ] Motor, gearbox, driver and encoder selection per joint, with datasheets
