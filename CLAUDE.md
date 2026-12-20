@@ -46,7 +46,9 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - `02_Electronics/`, `06_Releases/` – only a README.md each for now (git can't track empty folders).
   `02_Electronics` planned: motor/driver/encoder selection, wiring, power, BOM.
 - `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators`, `compare_controllers` and
-  `robustness_test`; `05_Media/tasks/` by `run_tasks`.
+  `robustness_test`; `05_Media/tasks/` by `run_tasks`; `05_Media/videos/` (MP4, Git LFS) by
+  `record_videos` and `eduarm_bringup/scripts/record_gazebo_video.sh`.
+- `demo.cmd` / `demo.ps1` (repo root) – the presentation menu (see Presentation demo below).
 - `03_Software/matlab_sim/` – the ONLY copy of the MATLAB simulation: `Assem1.xml` export, STEP files,
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) Ask before restructuring `matlab_sim/`.
@@ -65,6 +67,7 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - `sm_part_poses.m` – World pose of each CAD part along the Simscape joint chain (shared by the verify scripts).
 - `scale_smidata_mass.m` – scales the smiData mass properties to `cfg.massRef` (see Mass scaling).
 - `export_urdf.m`, `verify_urdf.m` – generate and check the ROS 2 URDF (see ROS 2).
+- `animate_arm.m`, `record_videos.m`, `presentation_demo.m` – presentation (see Presentation demo).
 
 ## Dynamics and control (walkthrough: `04_Docs/Controller_Design.md`)
 - `robot_dyn.m` – `robot_dh` + link m/r/I from smiData (link i = part moved by joint i). `verify_dynamics.m`
@@ -197,10 +200,28 @@ ROS 2 Jazzy runs in the user's WSL (Gazebo Harmonic is the matching simulator).
   `demo_trajectory.py` sends home → ready → left → right → ready → home (tool down) and checks the result.
   Verified 2026-12-20: SUCCESS, final error < 1e-7 rad; ready-pose joint efforts = MATLAB `gravload`
   within 0.1 %. Runs at ~0.6-0.7× real time in WSL.
+- `sim.launch.py world:=<file>` (default `empty.sdf`); the GUI uses `config/gui.config` (Gazebo's default
+  layout + framed camera + VideoRecorder button, which has NO service: it can only be clicked).
+  `worlds/eduarm_record.sdf` = empty world (still named `empty`) + Sensors system + a fixed camera with
+  CameraVideoRecorder (`/camera/record_video`, sim time); `scripts/record_gazebo_video.sh` uses it headless.
+  Gazebo encodes into a temp file in its CURRENT folder, then moves it: from `/mnt/c` to `/tmp` that move
+  fails (cross-device), so start it from a Linux folder (the script does `cd /tmp`).
 - Testing from the shell: use your own `ROS_DOMAIN_ID` (not 0, the user's) and stop leftovers
   (`pkill -f "gz sim"`) before a rerun, or spawners talk to the old controller_manager. `ros2 launch` output
   to a file is block-buffered, so don't poll the log for readiness. A hung `ros2` CLI = stale daemon:
   `ros2 daemon stop`.
+
+## Presentation demo (`demo.cmd`, walkthrough in README.md "Presentation demo")
+- `demo.cmd` runs `demo.ps1` (menu, PowerShell 5.1, ASCII only, CRLF): 0 prepare (stop leftovers, ros2 daemon
+  stop, colcon build), SolidWorks, MATLAB opening `presentation_demo.m` (one `%%` section per step), plots,
+  RViz / Gazebo in their own windows, `demo_trajectory.py`, stop, play a video, GitHub. ROS commands run
+  through `wsl -d Ubuntu-24.04 -- bash -c '<source both setups> && ...'`.
+- `animate_arm(file, t, q, opts)` renders STL meshes at `sm_part_poses` (invisible figure, VideoWriter MP4)
+  with optional work cell, gripper, cube, spray track. Used instead of `smwritevideo`, which writes nothing
+  in `-batch`, returns before the file is written and can't set Mechanics Explorer's camera (it was sideways).
+- `record_videos(names, reuse)`: 'waypoints' and 'circle_down' `evalin('base', script)` and read `t`/`q_all`;
+  'pick_place' and 'paint' run `simulate_controller('ctc', task_*())` and cache `ref`/`r` in tempdir
+  (`reuse = true` re-renders from it).
 
 ## Web simulator (`03_Software/web_sim/`, walkthrough in its README.md)
 - Static page, no build: ES modules + three.js 0.170 from the jsDelivr CDN (import map in `index.html`).

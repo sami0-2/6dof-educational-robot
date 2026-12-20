@@ -53,13 +53,18 @@ magnetic encoders.
     tool_object_forces.m    Gripper hold and table contact on the cube (inside arm_control.slx)
     spray_deposit.m         Paint thickness on the canvas from the nozzle's motion
     run_tasks.m             Both tasks with PID and computed torque, results + plots
+    -- presentation --
+    presentation_demo.m     The MATLAB part of the demo, one section per step (opened by demo.cmd)
+    animate_arm.m           Renders the arm (CAD meshes, gripper, cube, paint) moving along q(t) to MP4
+    record_videos.m         The four backup videos in 05_Media/videos (kinematic demos + both tasks)
     -- ROS 2 --
     export_urdf.m           Generates the URDF from robot_dh, the CAD part poses/masses and the drives
     verify_urdf.m           Checks the URDF against robot_dh / robot_dyn and the meshes; prints PASS
   ros2_ws/                  ROS 2 Jazzy workspace (sources; built in WSL, see below)
     step_to_stl.sh          STEP parts -> STL meshes (metres, part frames), run in WSL
     src/eduarm_description/ URDF (generated) + xacro, ros2_control block, meshes, RViz, display.launch.py
-    src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py
+    src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py,
+                            gui.config (window layout), worlds/eduarm_record.sdf + record_gazebo_video.sh
   web_sim/                  Browser 3D kinematics simulator (three.js): sliders, IK gizmo, 8 IK
                             configurations, trajectories, singularities; check.html self-test
 04_Docs/
@@ -69,7 +74,9 @@ magnetic encoders.
 05_Media/
   controller/               Actuator sizing and controller comparison plots, results CSV
   tasks/                    Pick-and-place and painting results and plots
+  videos/                   Backup videos for the presentation (MP4, Git LFS)
 06_Releases/                (planned) submitted deliverables as PDF, YYYY-MM-DD_<Deliverable>.pdf
+demo.cmd, demo.ps1          Presentation menu: double-click demo.cmd
 ```
 
 ## Robot at a glance
@@ -186,6 +193,31 @@ python -m http.server 8765 --bind 127.0.0.1
 Then open <http://localhost:8765/web_sim/>. The self-test is <http://localhost:8765/web_sim/check.html>
 and must print PASS.
 
+### Presentation demo
+
+Double-click `demo.cmd` in the repository root. It opens a menu that starts each part of the demo in
+order: the SolidWorks assembly, MATLAB with `presentation_demo.m` open (run its sections one at a time with
+Ctrl+Enter), the result plots, RViz, Gazebo and its demo motion, and the backup videos. Choose **0** once,
+a few minutes before the talk: it stops leftover simulations, resets the ROS 2 daemon and builds the
+workspace. The long controller and task simulations (10-40 min) are not run live; their saved plots and
+the videos stand in for them.
+
+Backup videos (`05_Media/videos/`, in case a live step fails):
+
+| Video | Made by | Shows |
+|---|---|---|
+| `simscape_waypoints.mp4` | `record_videos('waypoints')` | IK through four waypoints (`test`) |
+| `simscape_circle_down.mp4` | `record_videos('circle_down')` | Tool pointing down, base turns 360° (`circle_down`) |
+| `simscape_pick_place.mp4` | `record_videos('pick_place')` | Pick-and-place, computed torque, closed loop |
+| `simscape_paint.mp4` | `record_videos('paint')` | Spray painting the canvas, closed loop |
+| `gazebo_demo.mp4` | `ros2 run eduarm_bringup record_gazebo_video.sh` (WSL) | `demo_trajectory.py` in Gazebo |
+
+`record_videos` renders the CAD meshes with MATLAB graphics (Mechanics Explorer's own recorder,
+`smwritevideo`, needs its window open and cannot set the camera from code). The task videos replay a
+`simulate_controller` run (pick-and-place ~3 min, painting ~15 min); `record_videos(names, true)`
+re-renders from the last run without simulating again. The Gazebo video comes from a fixed camera in
+`worlds/eduarm_record.sdf` and runs headless (about 2 min).
+
 ### Re-exporting from SolidWorks
 
 1. In SolidWorks: *Tools → Simscape Multibody Link → Export → Simscape Multibody* into `03_Software/matlab_sim`.
@@ -242,6 +274,7 @@ gearbox + magnetic encoder.
 
 **Documentation / project**
 - [ ] Proposal text (`04_Docs` is still the template): problem, objectives, literature, method, timeline, budget, references
-- [ ] Figures and videos in `05_Media`, deliverables in `06_Releases`
+- [x] Figures and backup videos in `05_Media`, one-click presentation demo (`demo.cmd`)
+- [ ] Deliverables in `06_Releases`
 - [x] Version control (git, with Git LFS for SolidWorks/STEP/Simulink/Word files)
 - [ ] Remote backup (e.g. a private GitHub repository)

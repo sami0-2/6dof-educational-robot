@@ -3,6 +3,7 @@
     ros2 launch eduarm_bringup sim.launch.py               # Gazebo window + RViz
     ros2 launch eduarm_bringup sim.launch.py gui:=false    # physics only (headless)
     ros2 launch eduarm_bringup sim.launch.py rviz:=false
+    ros2 launch eduarm_bringup sim.launch.py world:=<path>/eduarm_record.sdf   # + video camera
 
 What starts, in order:
   1. Gazebo (empty world, 1 ms physics step) and the /clock bridge to ROS.
@@ -36,6 +37,7 @@ def generate_launch_description():
         ' hardware:=gazebo controllers_file:=', controllers]), value_type=str)
     gui = LaunchConfiguration('gui')
     rviz = LaunchConfiguration('rviz')
+    world = LaunchConfiguration('world')
 
     # Gazebo finds the meshes (package://eduarm_description/meshes/...) through
     # GZ_SIM_RESOURCE_PATH, which must contain the folder that holds the package.
@@ -59,10 +61,14 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true', description='Open the Gazebo window'),
         DeclareLaunchArgument('rviz', default_value='true', description='Open RViz'),
+        DeclareLaunchArgument('world', default_value='empty.sdf',
+                              description='World file (worlds/eduarm_record.sdf adds a video camera)'),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', share_parent),
 
-        gazebo('-r -v 1 empty.sdf', IfCondition(gui)),
-        gazebo('-r -s -v 1 empty.sdf', UnlessCondition(gui)),
+        # GUI layout: camera framed on the arm + video recorder (config/gui.config)
+        gazebo(['-r -v 1 --gui-config ', PathJoinSubstitution([bringup, 'config', 'gui.config']),
+                ' ', world], IfCondition(gui)),
+        gazebo(['-r -s -v 1 ', world], UnlessCondition(gui)),
         Node(package='ros_gz_bridge', executable='parameter_bridge',
              arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock']),
 

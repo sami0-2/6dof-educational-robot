@@ -15,7 +15,8 @@ clear; clc;
 
 %% 1. Parameters
 baseRadius = 0.126;   % Base cylinder radius (from CAD), m
-gap        = 0.07;    % How far outside the base edge the tool tip sits, m
+gap        = 0.22;    % How far outside the base edge the tool tip sits, m. Below ~0.16 the
+                      % elbow would fold past its 150 deg limit (cfg.qlim); 0.22 leaves q3 = 143 deg
 toolHeight = 0.10;    % Tool tip height above the floor, m (base top is at 0.10)
 liftHeight = 0.15;    % Approach/retract height above the target, m
 
