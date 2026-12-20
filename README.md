@@ -45,6 +45,14 @@ magnetic encoders.
     simulate_controller.m   One closed-loop run -> errors, torques, saturation
     compare_controllers.m   PID vs CTC on all trajectories, table + plots to 05_Media
     robustness_test.m       Both controllers with a wrong model (link masses ±20 %, unknown payload)
+    -- tasks: doing actual work --
+    workcell.m              Table, gripper (+ airbrush), cube, canvas: sizes, masses, positions
+    plan_task.m             Tool moves (straight lines, joint moves, waits) -> joint reference
+    task_pick_place.m       Move the cube from A to B, turning it 90 deg
+    task_paint.m            Spray the canvas one colour (back-and-forth strokes)
+    tool_object_forces.m    Gripper hold and table contact on the cube (inside arm_control.slx)
+    spray_deposit.m         Paint thickness on the canvas from the nozzle's motion
+    run_tasks.m             Both tasks with PID and computed torque, results + plots
   ros2_ws/                  (planned) ROS 2 Jazzy workspace
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
@@ -52,6 +60,7 @@ magnetic encoders.
   Controller_Design.md      Walkthrough of the dynamics, actuator model and controllers, with results
 05_Media/
   controller/               Actuator sizing and controller comparison plots, results CSV
+  tasks/                    Pick-and-place and painting results and plots
 06_Releases/                (planned) submitted deliverables as PDF, YYYY-MM-DD_<Deliverable>.pdf
 ```
 
@@ -119,6 +128,7 @@ verify_dynamics    % dynamics check, prints PASS
 size_actuators     % motor/gearbox torque check + plot
 compare_controllers % builds arm_control.slx if needed, PID vs computed torque (~10 min)
 robustness_test    % both controllers with a wrong model / unknown payload (~20 min)
+run_tasks          % pick-and-place and spray painting, PID vs computed torque (~40 min)
 r = simulate_controller('ctc', 'waypoints');   % one run; see the returned struct
 ```
 
@@ -147,7 +157,7 @@ gearbox + magnetic encoder.
 - [ ] Fix the wrist offset in SolidWorks, re-export, run `verify_dh`
 - [ ] Assign real materials. For now the CAD masses are scaled uniformly to 50 kg, the NEURA MAiRA's weight
       (`scale_smidata_mass`), so the dynamics are the right size but the mass distribution is a placeholder
-- [ ] End effector: no gripper or tool exists yet
+- [ ] End effector in the CAD (the simulation has a two-finger gripper with an airbrush, `workcell.m`)
 - [ ] Joint ranges of motion in the CAD (MATLAB side done: MAiRA-based limits in `robot_dh` `cfg.qlim`,
       enforced by IK, reference trajectories and hard stops in `arm_control.slx`)
 - [ ] Elbow clearance: upper arm and forearm are in line, so they collide when folded tight
@@ -166,6 +176,7 @@ gearbox + magnetic encoder.
 - [x] Tracking metrics and plots (`05_Media/controller`)
 - [ ] Re-run sizing and comparison with real materials and the chosen motors' datasheets
 - [x] Robustness: wrong link masses (±20 %) and unknown payload (`robustness_test`)
+- [x] Tasks: pick-and-place and spray painting with a simulated gripper (`run_tasks`)
 - [ ] Gearbox backlash and elasticity; wrong friction / centre-of-mass in the controller model
 
 **ROS 2 Jazzy**

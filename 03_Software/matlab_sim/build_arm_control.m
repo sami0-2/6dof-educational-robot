@@ -26,6 +26,14 @@
 %   the rotor inertia is a real state solved together with the arm and
 %   Simulink has no algebraic loop to iterate.
 %
+%   Tool and work cell (section 2c, sizes from workcell.m): a two-finger
+%   gripper with an airbrush on the flange (fingers driven by the Events
+%   signal), a free 50 mm cube on a table, the table and a canvas (visual).
+%   Tool_object_forces (tool_object_forces.m) applies the table contact and,
+%   while the gripper is closed, the hold between cube and fingers. The
+%   gripper command also goes to the Controller, which then includes the
+%   cube in its model.
+%
 %   Workspace variables the model reads when it runs (set by simulate_controller):
 %     ctrl       control_params() without text fields
 %     act        actuator_params() + wTc (friction breakaway speed), lutW, lutT
@@ -36,6 +44,10 @@
 %                (cfg.qlim from robot_dh, shifted by cfg.qSimHome)
 %     payload_mass point mass on the flange, kg (robustness tests; ~0 = none)
 %     payload_pos  1x3 its position in J6's follower frame, m
+%     wc         workcell() (tool, cube, contact and gripper data)
+%     tool_R, tool_p  tool frame {6} in J6's follower frame (3x3, 1x3 m)
+%     obj_R0, obj_p0  cube start pose in World (3x3, 1x3 m)
+%     events_ts  timeseries of [gripper command 0..1, finger position m]
 %
 %   Run from this folder:  build_arm_control
 %
@@ -157,6 +169,110 @@ add_line(mdl, get_param(sens{1}, 'PortHandles').RConn(1), get_param(pyOff, 'Port
 phM = get_param(pyMass, 'PortHandles');               % Inertia has one frame port
 add_line(mdl, get_param(pyOff, 'PortHandles').RConn(1), [phM.LConn phM.RConn]);
 
+%% 2c. Tool (two-finger gripper + airbrush), cube, table and canvas
+% All sizes and masses come from the workspace struct wc (= workcell()), the
+% poses from tool_R/tool_p (tool frame in J6's follower frame) and
+% obj_R0/obj_p0 (cube start pose in World), all set by simulate_controller.
+%
+%   J6 follower --Tool_mount--> tool frame {6} (flange face, z out)
+%       +-- palm (Brick, wc.tool.palmMass)
+%       +-- palm face --> 2 x [Prismatic Joint, motion input] --> finger (Brick)
+%       +-- TCP (grasp centre) <- TCP_force (gripper reaction), TCP_sensor
+%   World --Cube_start--> 6-DOF Joint --> Cube (Brick, free body)
+%                                          <- Cube_force (table + gripper), Cube_sensor
+%   Table and canvas: visual only, fixed to World.
+%
+% The fingers move kinematically (position from the Events signal). The
+% gripping itself is a force law in the MATLAB Function block
+% 'Tool_object_forces': table contact (penalty spring) and, while the
+% gripper is closed, a stiff spring-damper pulling the cube to the grasp
+% pose, with the equal and opposite wrench on the TCP.
+sensPH = get_param(sens{1}, 'PortHandles');
+fJ6   = sensPH.RConn(1);                 % J6 follower frame (sensor follower)
+world = sensPH.LConn(1);                 % World frame (sensor base)
+SM = 'sm_lib/';
+RT = [SM 'Frames and Transforms/Rigid Transform'];
+BS = [SM 'Body Elements/Brick Solid'];
+PH = @(h) get_param(h, 'PortHandles');
+rigid = @(name, trans, varargin) add_block(RT, [mdl '/' name], ...
+    'TranslationMethod', 'Cartesian', 'TranslationCartesianOffset', trans, ...
+    'TranslationCartesianOffsetUnits', 'm', varargin{:});
+brick = @(name, dims, mass, color) add_block(BS, [mdl '/' name], ...
+    'BrickDimensions', dims, 'BrickDimensionsUnits', 'm', 'InertiaType', 'CalculateFromGeometry', ...
+    'BasedOnType', 'Mass', 'Mass', mass, 'MassUnits', 'kg', 'GraphicDiffuseColor', color);
+grey = '[0.35 0.35 0.4]';
+
+% Tool
+mount = rigid('Tool_mount', 'tool_p', 'RotationMethod', 'RotationMatrix', 'RotationMatrix', 'tool_R');
+add_line(mdl, fJ6, PH(mount).LConn(1));
+palmOff = rigid('Palm_centre', '[0 0 wc.tool.palm(3)/2]');
+palm = brick('Tool_palm', 'wc.tool.palm', 'wc.tool.palmMass', grey);
+add_line(mdl, PH(mount).RConn(1), PH(palmOff).LConn(1));
+add_line(mdl, PH(palmOff).RConn(1), PH(palm).RConn(1));
+face = rigid('Palm_face', '[0 0 wc.tool.palm(3)]');
+add_line(mdl, PH(mount).RConn(1), PH(face).LConn(1));
+fingerIn = add_block('nesl_utility/Simulink-PS Converter', [mdl '/Finger_pos_in'], 'Unit', 'm', ...
+                     'FilteringAndDerivatives', 'filter', 'SimscapeFilterOrder', '2', ...
+                     'InputFilterTimeConstant', '0.01');
+for f = 1:2
+    sg = 3 - 2*f;                        % +1, -1: the two fingers face each other
+    ax = rigid(sprintf('Finger%d_axis', f), '[0 0 0]', 'RotationMethod', 'StandardAxis', ...
+               'RotationStandardAxis', '+Y', 'RotationAngle', num2str(90*sg), 'RotationAngleUnits', 'deg');
+    pj = add_block([SM 'Joints/Prismatic Joint'], [mdl sprintf('/Finger%d_slide', f)], ...
+                   'MotionActuationMode', 'InputMotion', 'TorqueActuationMode', 'ComputedTorque');
+    % Prismatic axis = z of the rotated frame = +/- tool x. Rotated x = -sg * tool z.
+    fo = rigid(sprintf('Finger%d_centre', f), ...
+               sprintf('[%d*wc.tool.finger(3)/2 0 wc.tool.finger(1)/2]', -sg));
+    fb = brick(sprintf('Finger%d', f), '[wc.tool.finger(3) wc.tool.finger(2) wc.tool.finger(1)]', ...
+               'wc.tool.fingerMass', grey);
+    add_line(mdl, PH(face).RConn(1), PH(ax).LConn(1));
+    add_line(mdl, PH(ax).RConn(1), PH(pj).LConn(1));
+    add_line(mdl, PH(pj).RConn(1), PH(fo).LConn(1));
+    add_line(mdl, PH(fo).RConn(1), PH(fb).RConn(1));
+    add_line(mdl, PH(fingerIn).RConn(1), PH(pj).LConn(2));
+end
+tcp = rigid('TCP', '[0 0 wc.tool.tcp]');
+add_line(mdl, PH(mount).RConn(1), PH(tcp).LConn(1));
+
+% Cube: free body on a 6-DOF joint, starting at obj_p0 / obj_R0
+cs = rigid('Cube_start', 'obj_p0', 'RotationMethod', 'RotationMatrix', 'RotationMatrix', 'obj_R0');
+j6 = add_block([SM 'Joints/6-DOF Joint'], [mdl '/Cube_free']);
+cube = brick('Cube', 'wc.obj.size*[1 1 1]', 'wc.obj.mass', '[0.85 0.2 0.15]');
+add_line(mdl, world, PH(cs).LConn(1));
+add_line(mdl, PH(cs).RConn(1), PH(j6).LConn(1));
+add_line(mdl, PH(j6).RConn(1), PH(cube).RConn(1));
+
+% Table and canvas (visual; World is Y-up: DH (x, y, z) = World (x, -z, y))
+tb = rigid('Table_pos', '[0.6 wc.tableZ-0.01 0]');
+tbs = brick('Table', '[0.6 0.02 1.2]', '1', '[0.75 0.6 0.45]');
+cv = rigid('Canvas_pos', '[wc.canvas.center(1) wc.canvas.z-0.001 -wc.canvas.center(2)]');
+cvs = brick('Canvas', '[wc.canvas.size(1) 0.002 wc.canvas.size(2)]', '0.1', '[0.95 0.95 0.92]');
+add_line(mdl, world, PH(tb).LConn(1));   add_line(mdl, PH(tb).RConn(1), PH(tbs).RConn(1));
+add_line(mdl, world, PH(cv).LConn(1));   add_line(mdl, PH(cv).RConn(1), PH(cvs).RConn(1));
+
+% Sensors (World frame): rotation matrix, angular velocity, position, velocity
+sensFrames = {'Cube', PH(j6).RConn(1); 'TCP', PH(tcp).RConn(1)};
+for s = 1:2
+    nmS = sensFrames{s,1};
+    ts = add_block([SM 'Frames and Transforms/Transform Sensor'], [mdl '/' nmS '_sensor'], ...
+                   'SenseR', 'on', 'SenseOmega', 'on', 'SenseXYZ', 'on', 'SenseXYZDot', 'on');
+    add_line(mdl, world, PH(ts).LConn(1));
+    add_line(mdl, sensFrames{s,2}, PH(ts).RConn(1));
+    units = {'1', 'rad/s', 'm', 'm/s'};  sig = {'R', 'w', 'p', 'v'};
+    for k = 1:4
+        cvb = add_block('nesl_utility/PS-Simulink Converter', [mdl '/' nmS '_' sig{k}], 'Unit', units{k});
+        add_line(mdl, PH(ts).RConn(k+1), PH(cvb).LConn(1));
+    end
+    ef = add_block([SM 'Forces and Torques/External Force and Torque'], [mdl '/' nmS '_force'], ...
+                   'EnableForce', 'on', 'ForceResolutionFrame', 'World', ...
+                   'EnableTorque', 'on', 'TorqueResolutionFrame', 'World');
+    add_line(mdl, sensFrames{s,2}, PH(ef).RConn(1));
+    fin = add_block('nesl_utility/Simulink-PS Converter', [mdl '/' nmS '_F_in'], 'Unit', 'N');
+    tin = add_block('nesl_utility/Simulink-PS Converter', [mdl '/' nmS '_T_in'], 'Unit', 'N*m');
+    add_line(mdl, PH(fin).RConn(1), PH(ef).LConn(1));
+    add_line(mdl, PH(tin).RConn(1), PH(ef).LConn(2));
+end
+
 %% 3. Simulink side: reference, controller, delay, logging
 add_block('simulink/Signal Routing/Mux', [mdl '/MuxQ'], 'Inputs', '6');
 add_block('simulink/Signal Routing/Mux', [mdl '/MuxQd'], 'Inputs', '6');
@@ -172,13 +288,37 @@ end
 add_block('simulink/Sources/From Workspace', [mdl '/Reference'], 'VariableName', 'ref_ts', ...
           'Interpolate', 'on', 'OutputAfterFinalValue', 'Holding final value');
 add_matlab_function([mdl '/Controller'], ...
-    ['function [u, qdHat, qMeas] = Controller(ref, qSim, ctrl)' newline ...
+    ['function [u, qdHat, qMeas] = Controller(ref, qSim, grip, ctrl)' newline ...
      '%Joint controller, runs every ctrl.Ts. See joint_controller.m.' newline ...
      '% Simscape joint angles -> DH angles (cfg.fromSim); the controller works in DH.' newline ...
      'q = qSim(:) - ctrl.qSimHome(:);' newline ...
-     '[u, qdHat, qMeas] = joint_controller(ref, q, ctrl);' newline], 'ctrl', 'ctrl.Ts');
+     '[u, qdHat, qMeas] = joint_controller(ref, q, grip, ctrl);' newline], 'ctrl', 'ctrl.Ts');
 add_block('simulink/Discrete/Delay', [mdl '/ComputeDelay'], 'DelayLength', '1', ...
           'InitialCondition', '0', 'SampleTime', 'ctrl.Ts');
+
+% Task events: [gripper command 0..1, finger position (m)]
+add_block('simulink/Sources/From Workspace', [mdl '/Events'], 'VariableName', 'events_ts', ...
+          'Interpolate', 'on', 'OutputAfterFinalValue', 'Holding final value');
+add_block('simulink/Signal Routing/Demux', [mdl '/DemuxEvents'], 'Outputs', '2');
+add_line(mdl, 'Events/1', 'DemuxEvents/1', 'autorouting', 'on');
+add_line(mdl, 'DemuxEvents/1', 'Controller/3', 'autorouting', 'on');
+add_line(mdl, 'DemuxEvents/2', 'Finger_pos_in/1', 'autorouting', 'on');
+
+% Gripper / table force law (continuous, World frame)
+add_matlab_function([mdl '/Tool_object_forces'], ...
+    ['function [FO, TO, FT, TT] = Tool_object_forces(grip, RO, wO, pO, vO, RT, wT, pT, vT, wc)' newline ...
+     '%Forces on the cube (FO, TO) and on the TCP (FT, TT), World frame. See tool_object_forces.m.' newline ...
+     '[FO, TO, FT, TT] = tool_object_forces(grip, RO, wO, pO, vO, RT, wT, pT, vT, wc);' newline], ...
+    'wc', '-1');
+fIn = {'DemuxEvents/1', 'Cube_R/1', 'Cube_w/1', 'Cube_p/1', 'Cube_v/1', ...
+       'TCP_R/1', 'TCP_w/1', 'TCP_p/1', 'TCP_v/1'};
+for k = 1:numel(fIn)
+    add_line(mdl, fIn{k}, sprintf('Tool_object_forces/%d', k), 'autorouting', 'on');
+end
+fOut = {'Cube_F_in/1', 'Cube_T_in/1', 'TCP_F_in/1', 'TCP_T_in/1'};
+for k = 1:4
+    add_line(mdl, sprintf('Tool_object_forces/%d', k), fOut{k}, 'autorouting', 'on');
+end
 
 add_line(mdl, 'Reference/1', 'Controller/1', 'autorouting', 'on');
 add_line(mdl, 'MuxQ/1', 'Controller/2', 'autorouting', 'on');
@@ -186,7 +326,9 @@ add_line(mdl, 'Controller/1', 'ComputeDelay/1', 'autorouting', 'on');
 add_line(mdl, 'ComputeDelay/1', 'DemuxU/1', 'autorouting', 'on');
 
 logs = {'MuxQ/1', 'log_q'; 'MuxQd/1', 'log_qd'; 'ComputeDelay/1', 'log_u'; ...
-        'Controller/2', 'log_qdHat'; 'MuxUapplied/1', 'log_uApplied'; 'Reference/1', 'log_ref'};
+        'Controller/2', 'log_qdHat'; 'MuxUapplied/1', 'log_uApplied'; 'Reference/1', 'log_ref'; ...
+        'Cube_p/1', 'log_cube_p'; 'Cube_R/1', 'log_cube_R'; 'TCP_p/1', 'log_tcp_p'; ...
+        'DemuxEvents/1', 'log_grip'};
 for k = 1:size(logs,1)
     add_block('simulink/Sinks/To Workspace', [mdl '/' logs{k,2}], 'VariableName', logs{k,2}, ...
               'SaveFormat', 'Timeseries');
@@ -217,12 +359,17 @@ fprintf('Built %s.slx\n', mdl);
 
 %% -----------------------------------------------------------------------
 function add_matlab_function(path, code, paramName, sampleTime)
-% Discrete MATLAB Function block whose struct parameter comes from the workspace.
+% MATLAB Function block whose struct parameter comes from the workspace.
+% sampleTime '-1' = inherited (continuous here), otherwise discrete.
 add_block('simulink/User-Defined Functions/MATLAB Function', path);
 ch = sfroot().find('-isa', 'Stateflow.EMChart', 'Path', path);
 ch.Script = code;
-ch.ChartUpdate = 'DISCRETE';
-ch.SampleTime  = sampleTime;
+if strcmp(sampleTime, '-1')
+    ch.ChartUpdate = 'INHERITED';
+else
+    ch.ChartUpdate = 'DISCRETE';
+    ch.SampleTime  = sampleTime;
+end
 d = ch.find('-isa', 'Stateflow.Data', 'Name', paramName);
 d.Scope = 'Parameter';
 end

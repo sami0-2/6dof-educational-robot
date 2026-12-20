@@ -1,10 +1,13 @@
-function [u, qdHat, qMeas] = joint_controller(ref, qTrue, C)
+function [u, qdHat, qMeas] = joint_controller(ref, qTrue, grip, C)
 %JOINT_CONTROLLER  One 1 kHz step of the joint controller (runs in arm_control.slx).
 %
-%   [u, qdHat, qMeas] = joint_controller(ref, qTrue, C)
+%   [u, qdHat, qMeas] = joint_controller(ref, qTrue, grip, C)
 %
 %   ref   : 18x1 reference [q_d; qd_d; qdd_d] (DH angles, rad)
 %   qTrue : 6x1 true joint angles from the plant (only the encoder sees them)
+%   grip  : gripper command 0 (open) .. 1 (closed). The controller's model
+%           blends from C.P (tool only) to C.Pobj (tool + held object) with
+%           it, as a real robot switches its payload data when it grips.
 %   C     : control_params()
 %   u     : 6x1 motor torque command sent to the drivers (N*m, motor side)
 %   qdHat : 6x1 estimated joint velocity (rad/s)
@@ -48,11 +51,14 @@ qdHat = qdF;
 e  = q_d - qMeas;
 ed = qd_d - qdHat;
 Kp = C.Kp(:); Kd = C.Kd(:); Ki = C.Ki(:);
+g = min(max(grip, 0), 1);
 if C.type == 1
-    tau = Kp.*e + Kd.*ed + Ki.*eInt + rne_dh(qMeas, zeros(6,1), zeros(6,1), C.P);
+    z = zeros(6,1);
+    tau = Kp.*e + Kd.*ed + Ki.*eInt ...
+          + (1-g)*rne_dh(qMeas, z, z, C.P) + g*rne_dh(qMeas, z, z, C.Pobj);
 else
     v   = qdd_d + Kd.*ed + Kp.*e + Ki.*eInt;
-    tau = rne_dh(qMeas, qdHat, v, C.P) ...
+    tau = (1-g)*rne_dh(qMeas, qdHat, v, C.P) + g*rne_dh(qMeas, qdHat, v, C.Pobj) ...
           + C.B(:).*qd_d + C.Tc(:).*tanh(qd_d / C.wTc);
 end
 

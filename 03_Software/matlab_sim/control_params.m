@@ -15,6 +15,12 @@ function C = control_params(type, bandwidthHz, model)
 %   Motor data (rotor inertia, friction) are taken as known: they come from
 %   datasheets, the link masses come from the CAD estimate.
 %
+%   TOOL AND HELD OBJECT (workcell): the gripper is always on the arm, and the
+%   controller knows its mass and centre of mass (a real robot's "tool data").
+%   C.P is the model with the tool; C.Pobj adds the cube at the grasp centre.
+%   joint_controller blends between them with the gripper command, so the
+%   controller expects the cube's weight exactly while it holds it.
+%
 %   TUNING RULE (pole placement)
 %   Target: each joint error behaves like  e''' + 3w e'' + 3w^2 e' + w^3 e = 0,
 %   i.e. three real poles at s = -w (critically damped, no overshoot),
@@ -76,8 +82,12 @@ C.uMax = act.Tpull0;                   % driver current limit, as motor torque (
 % --- Controller model ---------------------------------------------------
 % Rigid body + rotor inertia, no friction: friction is fed forward separately
 % from the DESIRED velocity (the measured one is too noisy near zero).
-C.P = dyn_params(robot, act, model.payloadMass, model.payloadOffset);
+W = workcell();
+mK = [W.tool.mass model.payloadMass];  rK = [W.tool.com model.payloadOffset];
+C.P    = dyn_params(robot, act, mK, rK);
+C.Pobj = dyn_params(robot, act, [mK W.obj.mass], [rK W.tool.tcp]);
 C.P.B = zeros(1,6); C.P.Tc = zeros(1,6);
+C.Pobj.B = zeros(1,6); C.Pobj.Tc = zeros(1,6);
 C.B   = act.B;  C.Tc = act.Tc;  C.wTc = 0.01;
 
 % --- Gains --------------------------------------------------------------

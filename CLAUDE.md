@@ -44,7 +44,7 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - `02_Electronics/`, `06_Releases/` – only a README.md each for now (git can't track empty folders).
   `02_Electronics` planned: motor/driver/encoder selection, wiring, power, BOM.
 - `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators`, `compare_controllers` and
-  `robustness_test`.
+  `robustness_test`; `05_Media/tasks/` by `run_tasks`.
 - `03_Software/matlab_sim/` – the ONLY copy of the MATLAB simulation: `Assem1.xml` export, STEP files,
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) A ROS 2 workspace doesn't exist yet. If you create
@@ -94,6 +94,21 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
   `payload_mass`/`payload_pos`, a point mass on J6's follower frame, the same frame as the Transform Sensor;
   that frame is the part's `F` port, not the part origin; `sm_part_poses` 3rd output). `robustness_test`
   runs all cases (~20 min).
+
+## Tasks (pick-and-place, painting; walkthrough section 7 of `04_Docs/Controller_Design.md`)
+- `workcell.m` holds every task number: table height, tool (two-finger gripper + airbrush in the palm, 0.3 kg),
+  cube (50 mm, 0.2 kg: tool + cube = the 0.5 kg design payload), canvas, spray, contact/grip stiffness.
+  The tool and cube exist ONLY in the simulation (`build_arm_control` section 2c); the CAD has no end effector.
+- The tool is on the arm in EVERY `arm_control.slx` run, and the controller always knows its mass
+  (`control_params` C.P); C.Pobj adds the cube, and `joint_controller(ref, q, grip, C)` blends the two with
+  the gripper command. The cube always sits at the pick spot; it is only touched in the pick-and-place task.
+- `plan_task(steps, tcp0, name)` is the task layer: steps of type 'joint' / 'line' / 'wait' on TCP poses
+  `[x y z yaw]` with the tool pointing DOWN; IK at 100 Hz (Newton, seeded), clamped spline to 1 kHz. Its
+  output is a ref struct that `simulate_controller` accepts in place of a trajectory name (with `ref.grip`).
+- Gripping is a force law, not a constraint: `tool_object_forces.m` (continuous MATLAB Function in the model)
+  = table penalty contact + spring-damper from cube to the grasp pose, scaled by the gripper command, with the
+  equal and opposite wrench on the TCP. Sensors and forces are in the Simscape World frame (Y up).
+- Simulation speed: about 12 s of wall time per simulated second; `run_tasks` takes ~40 min.
 
 ## Kinematics: rules that must hold
 - DH `q = 0` is the CAD pose (arm straight up). Simscape angles are `cfg.toSim(q) = q + cfg.qSimHome`,

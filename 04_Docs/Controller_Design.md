@@ -260,3 +260,76 @@ forgetting to. A further step is to estimate the payload automatically from the 
   encoder homing.
 - Cartesian (task-space) control is not needed: trajectories are planned in Cartesian space and converted
   with IK (`ik_robust.m`), then tracked in joint space.
+
+## 7. Doing actual work: pick-and-place and spray painting
+
+Sections 1–6 built a controller that makes each joint follow a reference angle. To do *work* the robot
+needs one more layer on top: something that turns "pick up that cube" into those reference angles. This
+is the **task layer**. The joint controller underneath does not change.
+
+```
+task (list of tool moves) ──► plan_task ──► joint reference q, q̇, q̈ ──► joint controller ──► arm
+   "go above A, down, close,      straight lines,                       (section 4, 1 kHz)
+    up, across to B, ..."         IK, smooth spline        + gripper command ─────────┘
+```
+
+### 7a. The work cell and the tool (`workcell.m`)
+
+The CAD has no end effector yet, so the tool exists **only in the simulation** (`build_arm_control`,
+section 2c):
+
+- **Tool:** a simple parallel two-finger gripper on the flange, 0.3 kg. The fingers slide open and closed;
+  a small airbrush nozzle sits in the middle of the palm, pointing along the tool axis. One tool does both
+  jobs: fingers for gripping, nozzle for painting.
+- **Table** in front of the arm, top 0.20 m above the floor. On it: a 50 mm, 0.2 kg cube at spot A, and a
+  400 × 500 mm canvas. Tool + cube = 0.5 kg, exactly the design payload the motors were sized for.
+
+**How gripping is simulated.** Real fingers hold an object by friction. Simulating finger contact exactly
+is slow and fragile, so the standard simplification is used: while the gripper is closed, a stiff
+spring-damper pulls the cube to the grasp point between the fingers (`tool_object_forces.m`). The arm gets
+the equal and opposite force, so it really feels the cube's weight and inertia. The table holds the cube
+up with a contact spring. The cube is a free body: if the grip or the placing were wrong, it would visibly
+end up in the wrong place.
+
+**The controller knows what it holds.** Like a real robot's "payload" setting, the controller's model
+includes the tool at all times and adds the cube while the gripper is closed (`joint_controller` blends the
+two models with the gripper command).
+
+### 7b. From tool moves to joint angles (`plan_task.m`)
+
+A task is a short list of steps, each a tool pose `[x y z yaw]` with the tool pointing down:
+
+| step type | what the tool does | used for |
+|---|---|---|
+| `joint` | moves smoothly in joint space (the path is a curve) | long moves in free space: fast and far from limits |
+| `line` | moves along a straight line | approaching, lifting, painting strokes |
+| `wait` | stands still | closing and opening the gripper |
+
+Straight lines need inverse kinematics at every point. `plan_task` samples the path at 100 Hz and solves
+each sample with a few Newton steps, starting from the previous solution so the arm keeps the same posture.
+A smooth spline through those samples gives the joint angles, speeds and accelerations at 1 kHz. Computed
+torque needs the accelerations as feedforward, so they must be smooth. The planner also checks the joint
+limits, the elbow fold and the distance to the wrist singularity.
+
+### 7c. The two tasks
+
+**Pick-and-place** (`task_pick_place.m`, 12.3 s): from the ready pose to 15 cm above the cube, straight
+down, close the fingers, straight up, straight across to above B while turning 90°, straight down until the
+cube sits on the table, open, straight up, back to ready. The vertical approach and retreat keep the fingers
+clear of the cube.
+
+**Spray painting** (`task_paint.m`, 66 s): the classic back-and-forth ("lawnmower") pattern. The nozzle is
+15 cm above the canvas and the spray spot is about 8 cm across. Strokes run sideways, 3 cm apart, so
+neighbouring stripes overlap and add up to an even coat. Each stroke speeds up off the canvas, crosses it at
+a constant 0.25 m/s with the airbrush on, then slows down off the canvas again. Constant speed is the whole
+point: the paint laid down per metre equals flow divided by speed, so slowing down leaves a thick stripe and
+speeding up leaves a thin one.
+
+**Paint model** (`spray_deposit.m`): wherever the nozzle axis meets the canvas, paint lands in a round
+Gaussian spot that widens with distance. Adding that up along the nozzle's *real* motion gives a thickness
+map. The flow is set so the *planned* path gives 50 µm. Any tracking error then shows directly as thick,
+thin or bare patches.
+
+### 7d. Results
+
+RESULTS_TASKS_PLACEHOLDER

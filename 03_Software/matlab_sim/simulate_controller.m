@@ -6,7 +6,9 @@ function res = simulate_controller(ctrlType, trajName, bandwidthHz, opts)
 %   res = simulate_controller(ctrlType, trajName, bandwidthHz, opts)
 %
 %   ctrlType : 'pid' or 'ctc' (see control_params)
-%   trajName : 'hold', 'waypoints' or 'fast' (see ref_trajectory)
+%   trajName : 'hold', 'waypoints' or 'fast' (see ref_trajectory), or a
+%              planned task, the struct from plan_task (task_pick_place,
+%              task_paint), which also carries the gripper command ref.grip
 %   opts     : robustness settings (all optional)
 %     opts.model       : the controller's belief, passed to control_params
 %                        (massScale, payloadMass, payloadOffset)
@@ -21,6 +23,12 @@ function res = simulate_controller(ctrlType, trajName, bandwidthHz, opts)
 %       rmsErrDeg, maxErrDeg (1x6), maxToolErrMm, rmsToolErrMm,
 %       peakTorqueUse (1x6, max |u| / driver limit), satPct (1x6, % of time
 %       the motor could not deliver the command).
+%     grip (Nx1), cubeP (Nx3 m) and cubeR (3x3xN): gripper command and the
+%     cube's pose, tcpP (Nx3 m) the TCP position, all in the DH base frame.
+%
+%   The arm always carries the gripper (workcell) and the cube always sits on
+%   the table at the pick spot; on the standard trajectories the gripper
+%   stays open and the cube is never touched.
 %
 %   Builds arm_control.slx first if it is missing or older than
 %   build_arm_control.m or Assem1.slx.
@@ -34,11 +42,17 @@ if ~isfield(opts, 'payloadMass'), opts.payloadMass = 0; end
 mdlFile = dir('arm_control.slx');
 srcFiles = [dir('build_arm_control.m'); dir('Assem1.slx')];
 if isempty(mdlFile) || any([srcFiles.datenum] > mdlFile.datenum)
-    evalin('base', 'build_arm_control');   % missing or older than its sources
+    rebuild_model();                       % missing or older than its sources
 end
 
 [robot, cfg] = robot_dh();
-ref  = ref_trajectory(trajName);
+W = workcell();
+if ischar(trajName) || isstring(trajName)
+    ref = ref_trajectory(trajName);
+else
+    ref = trajName;  trajName = ref.name;
+end
+if ~isfield(ref, 'grip'), ref.grip = zeros(size(ref.t)); end
 ctrl = control_params(ctrlType, bandwidthHz, opts.model);
 act  = actuator_params();
 act.wTc = 0.01;                        % rad/s, Coulomb friction smoothing in the plant
@@ -61,7 +75,18 @@ assignin('base', 'qlim_sim_deg', rad2deg(cfg.qlim + cfg.qSimHome(:)));   % hard 
 % J6's follower frame (where the Transform Sensor and the payload attach).
 % A tiny mass stands in for "none" (avoids a zero-mass body).
 assignin('base', 'payload_mass', max(opts.payloadMass, 1e-6));
-assignin('base', 'payload_pos', payload_in_part_frame(robot, cfg, act.payloadOffset));
+T_J6_tool = tool_in_J6_frame(robot, cfg);
+assignin('base', 'payload_pos', (T_J6_tool(1:3,:) * [0; 0; act.payloadOffset; 1])');
+% Tool, cube, events (see build_arm_control section 2c)
+assignin('base', 'wc', W);
+assignin('base', 'tool_R', T_J6_tool(1:3,1:3));
+assignin('base', 'tool_p', T_J6_tool(1:3,4)');
+Rwb = cfg.T_world_base(1:3,1:3);
+zCube = W.tableZ + W.obj.size/2 - W.obj.mass*9.80665/W.contact.k;   % resting on the table
+assignin('base', 'obj_p0', (cfg.T_world_base(1:3,:) * [W.obj.pickXY zCube 1]')');
+assignin('base', 'obj_R0', Rwb * Rz3(W.obj.pickYaw));
+fingerPos = W.tool.openHalf - ref.grip * (W.tool.openHalf - W.tool.closedHalf);
+assignin('base', 'events_ts', timeseries([ref.grip fingerPos], ref.t));
 
 tEnd = ref.t(end) + 0.5;               % half a second to settle after the end
 out = sim('arm_control', 'StopTime', num2str(tEnd), 'SrcWorkspace', 'base');
@@ -88,6 +113,15 @@ for k = 1:numel(t)
 end
 res.eTool = vecnorm(tool - pRef, 2, 2);
 
+% Gripper, cube and TCP, converted to the DH base frame
+res.grip  = resample_ts(out.log_grip, t);
+toDH = @(pw) (cfg.T_world_base \ [pw ones(size(pw,1),1)]')';
+cp = toDH(resample_ts(out.log_cube_p, t));  res.cubeP = cp(:,1:3);
+tp = toDH(resample_ts(out.log_tcp_p, t));   res.tcpP  = tp(:,1:3);
+Rw = squeeze(out.log_cube_R.Data);          % 3x3xN in World
+k = interp1(out.log_cube_R.Time, 1:numel(out.log_cube_R.Time), t, 'previous', 'extrap');
+res.cubeR = pagemtimes(Rwb.', Rw(:,:,k));
+
 res.name = sprintf('%s / %s', upper(ctrlType), trajName);
 res.opts = opts;
 res.rmsErrDeg  = rad2deg(sqrt(mean(res.e.^2)));
@@ -98,16 +132,14 @@ res.peakTorqueUse = max(abs(res.u)) ./ ctrl.uMax;
 res.satPct = 100 * mean(abs(res.uApplied - res.u) > 1e-6);
 end
 
-function p = payload_in_part_frame(robot, cfg, offset)
-% Payload point (offset m along tool z from the flange face) expressed in
-% J6's follower frame, the frame the Transform Sensor and the payload attach
+function T = tool_in_J6_frame(robot, cfg)
+% Tool frame {6} (flange face centre, z out of the flange) expressed in J6's
+% follower frame, the frame the Transform Sensor, payload and gripper attach
 % to. That frame is rigid with the tool frame, so one pose (q = 0) is enough.
 smiData = load_smidata();
 q = zeros(1, 6);
 [~, ~, Tjoint] = sm_part_poses(smiData, cfg.toSim(q));
-Ttool = cfg.T_world_base * robot.fkine(q).T;
-pF = Tjoint(:,:,6) \ (Ttool * [0; 0; offset; 1]);
-p = pF(1:3)';
+T = Tjoint(:,:,6) \ (cfg.T_world_base * robot.fkine(q).T);
 end
 
 function smiData = load_smidata() %#ok<STOUT> assigned by the data file
@@ -120,4 +152,15 @@ function y = resample_ts(ts, t)
 D = squeeze(ts.Data);
 if size(D,1) ~= numel(ts.Time), D = D.'; end
 y = interp1(ts.Time, D, t, 'previous', 'extrap');
+end
+
+function R = Rz3(a)
+% 3x3 rotation about z by a (rad).
+R = [cos(a) -sin(a) 0; sin(a) cos(a) 0; 0 0 1];
+end
+
+function rebuild_model()
+% Runs the build script in this function's own workspace: the script starts
+% with "clear", which must not wipe the caller's variables (e.g. run_tasks).
+build_arm_control;
 end
