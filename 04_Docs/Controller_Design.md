@@ -164,30 +164,31 @@ of ~10 below it). `control_params.m` holds all of this; change `bandwidthHz` to 
 
 Produced by `compare_controllers.m` (table in `05_Media/controller/controller_comparison.csv`, plots next to it).
 
-Arm at 50 kg, drives as in section 2, bandwidth 4 Hz, 0.5 kg payload not included in the plant.
+Arm at 50 kg, drives as in section 2, bandwidth 4 Hz. The gripper (0.3 kg, section 7) is on the flange and
+the controller knows its mass; no extra payload.
 
 | trajectory | controller | joint error RMS / max (deg) | tool error RMS / max (mm) | peak torque use | saturated |
 |---|---|---|---|---|---|
-| hold | PID | 0.0012 / 0.011 | 0.05 / 0.25 | 33 % | 0 % |
-| hold | CTC | 0.0014 / 0.006 | 0.01 / 0.11 | 35 % | 0 % |
-| waypoints | PID | 0.62 / 2.9 | 18.3 / 40.1 | 34 % | 0 % |
-| waypoints | CTC | 0.016 / 0.14 | 0.04 / 0.13 | 34 % | 0 % |
-| fast | PID | 38 / 212 | 665 / 2071 | 100 % | 27 % |
-| fast | CTC | 0.011 / 0.087 | 0.14 / 0.36 | 54 % | 0 % |
+| hold | PID | 0.0012 / 0.011 | 0.05 / 0.26 | 36 % | 0 % |
+| hold | CTC | 0.0017 / 0.008 | 0.01 / 0.11 | 37 % | 0 % |
+| waypoints | PID | 0.70 / 3.3 | 19.7 / 42.2 | 36 % | 0 % |
+| waypoints | CTC | 0.013 / 0.11 | 0.03 / 0.09 | 37 % | 0 % |
+| fast | PID | 37 / 203 | 678 / 2071 | 100 % | 26 % |
+| fast | CTC | 0.023 / 0.21 | 0.14 / 0.35 | 57 % | 0 % |
 
 - **Holding still:** both are excellent. Gravity compensation does almost all the work, and the error is
   close to the encoder resolution.
-- **Moderate motion (waypoints):** computed torque is about 300 times more accurate at the tool
-  (0.13 mm vs 40 mm). The PID only produces torque once an error exists, and its gains are tuned for the
+- **Moderate motion (waypoints):** computed torque is about 450 times more accurate at the tool
+  (0.09 mm vs 42 mm). The PID only produces torque once an error exists, and its gains are tuned for the
   smallest inertia, so it lags wherever the arm is heavier.
-- **Fast motion:** the PID fails. Its error grows until the motors saturate (27 % of the time), and it
-  loses the trajectory completely (212° joint error). Computed torque supplies the inertia and coupling
-  torque in advance from the model, stays under 0.4 mm and uses only 54 % of the available torque.
+- **Fast motion:** the PID fails. Its error grows until the motors saturate (26 % of the time), and it
+  loses the trajectory completely (203° joint error). Computed torque supplies the inertia and coupling
+  torque in advance from the model, stays under 0.4 mm and uses only 57 % of the available torque.
 - The same drives make the difference: the choice of controller decides whether this arm can move fast.
   Computed torque relies on the model being right, which is the robustness test listed below.
 - **Where the PID fails** (`joint_error_fast.png`): at J1, the base. With the arm stretched out, J1's
   inertia is about 50 times the `Jmin` its gains were tuned for, so its loop is far slower than designed.
-  It falls behind, overshoots by 210°, and that throws the shoulder and elbow off their paths.
+  It falls behind, overshoots by about 200°, and that throws the shoulder and elbow off their paths.
   `motor_torque_fast.png` shows both controllers using almost the same torque until the PID starts to
   lag (t ≈ 2.5 s). So the drives are large enough: this is a control problem, not a motor problem.
 - **Fairness note:** the PID gains are chosen to be stable at *every* pose (section 4c). Tuning J1 for a
@@ -207,7 +208,7 @@ link masses are CAD estimates, and the controller doesn't know what the gripper 
 |---|---|
 | exact | the truth (reference) |
 | mass −20 % / +20 % | every link 20 % lighter / heavier than it is |
-| payload | no payload, but the 0.5 kg design payload sits 50 mm past the flange |
+| payload | only the gripper, but an extra 0.5 kg sits 50 mm past the flange |
 | mass −20 % + payload | both: the arm is heavier than believed everywhere |
 
 The payload is a point mass added to the simulated arm (`build_arm_control`, section 2b). Check: when
@@ -219,31 +220,34 @@ Worst tool error (mm). Full table: `05_Media/controller/robustness.csv`; plots: 
 
 | run | exact | mass −20 % | mass +20 % | payload | −20 % + payload |
 |---|---|---|---|---|---|
-| PID / hold | 0.25 | 7.5 | 5.1 | 5.3 | 14.7 |
-| CTC / hold | 0.11 | 1.3 | 0.80 | 2.8 | 4.5 |
-| PID / waypoints | 40 | 41 | 39 | 46 | 50 |
-| CTC / waypoints | 0.13 | 1.2 | 0.77 | 1.7 | 3.2 |
-| CTC / fast | 0.36 | 0.57 | 0.85 | 2.4 | 3.7 |
+| PID / hold | 0.26 | 7.7 | 5.2 | 5.4 | 14.8 |
+| CTC / hold | 0.11 | 1.0 | 0.68 | 1.2 | 2.3 |
+| PID / waypoints | 42 | 46 | 41 | 52 | 63 |
+| CTC / waypoints | 0.09 | 1.0 | 0.70 | 0.85 | 2.0 |
+| CTC / fast | 0.35 | 0.51 | 0.80 | 0.93 | 1.5 |
 
-No motor saturated in any of these runs (peak torque use ≤ 61 %).
+Computed torque never saturated a motor (peak torque use ≤ 82 %). The PID did once: on waypoints with
+−20 % + payload it reached 98 % and was at the limit 2 % of the time.
 
 **What the numbers say**
 
 - **Computed torque degrades gracefully.** A 20 % mass error costs about 1 mm; the worst combination costs
-  under 4 mm. Even then it is more than 10 times better than PID *with a perfect model* on every moving
-  trajectory (3.2 mm vs 40 mm on waypoints).
+  about 2 mm. Even then it is about 20 times better than PID *with a perfect model* on every moving
+  trajectory (2.0 mm vs 42 mm on waypoints).
 - **When the model is wrong, most of the error is at the start of a hold** (`robustness_tool_error.png`):
   at t = 0 the gravity compensation is off, so the arm sags until the integral term has built up the
   missing torque. Computed torque recovers in about 0.3 s, the softer PID in about 2 s, oscillating as it
   does. Once settled, both are back below 0.1 mm. That is what the integral term is for.
-- **An unknown payload hurts more than a 20 % link-mass error**, and almost all of it shows at the wrist
-  bend J5 (3.4° there, against < 0.02° at the shoulder). The reason is the feedback stiffness. With pole
-  placement the restoring torque per radian is `Kp·M`, and the wrist's inertia `M` is tiny. For J5:
-  3·(2π·4)²·0.005 ≈ 10 N·m/rad, while the payload adds 0.5 kg · 9.81 · 0.1 m ≈ 0.5 N·m. So 0.05 rad ≈ 3°
-  of sag before the integral catches up. The big joints have the opposite situation: large `M`, so a large
-  stiffness.
-- **The PID barely notices model errors when moving**: its 40 mm error comes from lagging at J1 (section 5),
-  which a better gravity model does not fix.
+- **An unknown payload shows almost entirely at the wrist bend J5** (1.4° there). The reason is the
+  feedback stiffness. With pole placement the restoring torque per radian is `Kp·M`, and the wrist's
+  inertia `M` is small. For J5 with the gripper on: 3·(2π·4)²·0.011 ≈ 21 N·m/rad, while the payload adds
+  0.5 kg · 9.81 · 0.1 m ≈ 0.5 N·m. So 0.024 rad ≈ 1.4° of sag before the integral catches up. The big
+  joints have the opposite situation: large `M`, so a large stiffness.
+- **The gripper made the arm more robust to an unknown payload.** Without a tool (an earlier run of this
+  test) J5's inertia was 0.005 kg·m², half the stiffness, and the same payload cost 2.8 mm instead of
+  1.2 mm. A heavier wrist is stiffer under this tuning rule.
+- **Model errors matter less to the PID when moving**: most of its 42 mm error comes from lagging at J1
+  (section 5), which a better gravity model does not fix.
 
 **What a real robot does about it:** the operator enters the tool and payload mass (every industrial arm
 has a "payload" setting), so the model knows it. The `payload` vs `exact` difference here is the price of
@@ -258,6 +262,10 @@ forgetting to. A further step is to estimate the payload automatically from the 
   friction, wrong centre-of-mass positions, wrong rotor inertia.
 - Not modelled: gearbox backlash and elasticity, motor electrical dynamics (current loop),
   encoder homing.
+- Tasks (section 7): the gripper and cube exist only in the simulation; gripping is a spring law, not
+  finger friction, so a grip can't fail by slipping. There is no collision checking: the task paths are
+  kept clear by choosing them (vertical approach, 15 cm lift). The spray model ignores paint flow and
+  drying.
 - Cartesian (task-space) control is not needed: trajectories are planned in Cartesian space and converted
   with IK (`ik_robust.m`), then tracked in joint space.
 
@@ -332,4 +340,42 @@ thin or bare patches.
 
 ### 7d. Results
 
-RESULTS_TASKS_PLACEHOLDER
+Produced by `run_tasks.m` (table: `05_Media/tasks/task_results.csv`; plots: `pick_place.png`,
+`paint_thickness.png`, `paint_path.png`). Same controllers, gains and bandwidth (4 Hz) as section 5.
+
+**Pick-and-place**
+
+| | PID | computed torque |
+|---|---|---|
+| max tool tracking error | 16 mm | 0.10 mm |
+| cube's final position error at B | 0.12 mm | 0.08 mm |
+| cube's final angle error (target 90°) | 0.05° | 0.06° |
+| cube slip in the fingers while held | 0.10 mm | 0.10 mm |
+| peak torque use / saturated | 36 % / 0 % | 36 % / 0 % |
+
+Both controllers deliver the cube. The moves are slow (peak joint speed 69 °/s), and the arm stands
+still at the pick and the place while the fingers close and open. The PID's 16 mm lag on the way has
+settled by then, so it doesn't show in where the cube ends up. The 0.1 mm "slip" is simply the grip spring
+stretching under the cube's weight (0.2 kg · 9.81 / 2·10⁴ N/m).
+
+**Spray painting** (target: 50 µm everywhere on the canvas)
+
+| | PID | computed torque | planned path (perfect arm) |
+|---|---|---|---|
+| max tool tracking error | 42 mm | 0.11 mm | 0 |
+| unevenness (std / mean on the canvas) | 24 % | 0.38 % | 0.32 % |
+| thinnest spot (% of target) | 56 % | 97 % | 97 % |
+| canvas with ≥ 90 % of the target | 53 % | 100 % | 100 % |
+| overspray (paint that missed the canvas) | 34 % | 32 % | 32 % |
+| peak torque use / saturated | 43 % / 0 % | 42 % / 0 % | – |
+
+Painting is where the controller matters. The nozzle must keep a constant speed on every stroke, and the
+stroke reverses every 2 s. The PID lags at each reversal (mostly at the base, J1, as in section 5), so the
+nozzle crosses some parts of the canvas slowly (thick, yellow blobs in `paint_thickness.png`) and others
+fast (thin, blue). Half the canvas gets less than 90 % of the paint it should. Computed torque follows the
+path to 0.1 mm, and its paint layer is practically the same as the perfect arm's. The 32 % overspray is
+by design: the strokes run past the canvas edges so the edges get a full coat.
+
+**Conclusion.** For point-to-point work like pick-and-place, where accuracy only counts at the stops, a
+well-tuned PID is enough. For path work like painting, gluing or welding, where accuracy counts *along*
+the path, the model-based controller is required.

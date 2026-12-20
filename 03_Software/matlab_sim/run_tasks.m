@@ -84,7 +84,8 @@ for k = 1:2
 end
 yyaxis(ax, 'right'); plot(ax, refPP.t, refPP.grip, 'k--', 'DisplayName', 'gripper (0 open, 1 closed)');
 ylabel(ax, 'gripper'); yyaxis(ax, 'left');
-xlabel(ax, 't (s)'); ylabel(ax, 'tool position error (mm)'); set(ax, 'YScale', 'log');
+xlabel(ax, 't (s)'); ylabel(ax, 'tool position error (mm)');
+set(ax, 'YScale', 'log'); ylim(ax, [1e-3 Inf]);   % the error is exactly 0 at t = 0
 legend(ax, 'Location', 'northoutside'); title(ax, 'Tracking error');
 ax = nexttile(tl); hold(ax, 'on'); grid(ax, 'on');
 for k = 1:2
@@ -132,7 +133,8 @@ for k = 1:2
     r = PA.(ctrls{k});
     plot(ax, r.t, 1000*r.eTool, 'Color', colors(k,:), 'DisplayName', upper(ctrls{k}));
 end
-set(ax, 'YScale', 'log'); xlabel(ax, 't (s)'); ylabel(ax, 'tool position error (mm)');
+set(ax, 'YScale', 'log'); ylim(ax, [1e-3 Inf]);
+xlabel(ax, 't (s)'); ylabel(ax, 'tool position error (mm)');
 legend(ax, 'Location', 'northoutside'); title(ax, 'Tracking error while painting');
 exportgraphics(fig, fullfile(outDir, 'paint_path.png'), 'Resolution', 150);
 close(fig);
