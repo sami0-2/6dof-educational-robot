@@ -51,6 +51,7 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) Ask before restructuring `matlab_sim/`.
 - `03_Software/ros2_ws/` – the ROS 2 Jazzy workspace sources (see ROS 2 below).
+- `03_Software/web_sim/` – browser 3D kinematics simulator (see Web simulator below).
 - `04_Docs/` – `Proposal.docx` (still template text) and `Proposal_Template.docx` (blank department template).
   PDF exports are not kept here; submitted PDFs go to `06_Releases/` as `YYYY-MM-DD_<Deliverable>.pdf`.
 
@@ -200,6 +201,18 @@ ROS 2 Jazzy runs in the user's WSL (Gazebo Harmonic is the matching simulator).
   (`pkill -f "gz sim"`) before a rerun, or spawners talk to the old controller_manager. `ros2 launch` output
   to a file is block-buffered, so don't poll the log for readiness. A hung `ros2` CLI = stale daemon:
   `ros2 daemon stop`.
+
+## Web simulator (`03_Software/web_sim/`, walkthrough in its README.md)
+- Static page, no build: ES modules + three.js 0.170 from the jsDelivr CDN (import map in `index.html`).
+  Serve `03_Software` over http (`python -m http.server 8765 --bind 127.0.0.1`, or the `web_sim` entry
+  of `.claude/launch.json`); it fetches `../ros2_ws/src/eduarm_description/` (URDF + STL meshes).
+- `js/kinematics.js` mirrors `robot_dh.m` by hand (`DH`, `QLIM`, `QD_MAX`): change it with `robot_dh.m`.
+  IK there is closed-form (Pieper, 8 solutions, wrapped into the limits nearest the seed).
+- Meshes are placed by the URDF chain (`js/urdf.js`), all numbers come from the DH model.
+  `check.html` must print PASS (DH vs URDF, joint axes, limits, IK round trip, |det J| formula).
+- Only kinematics: no dynamics, controller or collisions. `window.eduarm` exposes `K`, `state`, `setQ`
+  for the browser console. A hidden Claude Browser pane does not run requestAnimationFrame: step
+  animations by hand with `eduarm.stepAnim(t0 + t*1000)` when testing from there.
 
 ## Conventions
 - SI units in scripts (m, rad, kg). smiData is in mm and kg·mm² as smimport writes it.

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EduArm web simulator: kinematics check</title>
+<style>
+  body { font: 14px/1.5 ui-monospace, Consolas, monospace; margin: 2rem; background: #f6f7f9; color: #1d2229; }
+  h1 { font: 600 1.1rem system-ui, sans-serif; }
+  pre { background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; padding: 1rem; }
+  body.pass pre { border-left: 6px solid #2e8b57; }
+  body.fail pre { border-left: 6px solid #c0392b; }
+</style>
+</head>
+<body>
+<h1>Kinematics check: DH model (kinematics.js) vs the generated URDF</h1>
+<pre id="out"></pre>
+<p><a href="index.html">Back to the simulator</a></p>
+<script type="module" src="js/check.js"></script>
+</body>
+</html>

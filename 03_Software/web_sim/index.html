@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduArm 6-DOF: interactive kinematics</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<main id="viewport">
+  <div id="hud">
+    <h1>EduArm 6-DOF</h1>
+    <div id="badges"></div>
+  </div>
+  <div id="help">
+    Left-drag: orbit &middot; Right-drag: pan &middot; Wheel: zoom<br>
+    Drag the gizmo on the tool to move it (inverse kinematics)
+  </div>
+  <div id="loading">Loading the URDF and CAD meshes&hellip;</div>
+</main>
+
+<aside id="panel">
+
+  <details open>
+    <summary>Joints <span class="hint">forward kinematics</span></summary>
+    <p class="note">Each slider sets one joint angle (DH, q = 0 is the arm straight up). The bar under it is the
+      joint's speed as a share of its target maximum (<code>cfg.qdMaxRef</code>).</p>
+    <div id="joints"></div>
+    <div class="row buttons" id="presets"></div>
+  </details>
+
+  <details open>
+    <summary>Tool pose <span class="hint">inverse kinematics</span></summary>
+    <p class="note">Pose of the tool frame {6} (centre of the flange face) in the base frame {0}, z up.
+      Type a pose and press <em>Move</em>, or drag the gizmo in the view.</p>
+    <pre id="tmatrix" class="matrix" title="T = fkine(q), 4x4 homogeneous transform, metres"></pre>
+    <div class="pose-grid">
+      <label>x <input id="px" type="number" step="10"> mm</label>
+      <label>roll <input id="rx" type="number" step="5"> &deg;</label>
+      <label>y <input id="py" type="number" step="10"> mm</label>
+      <label>pitch <input id="ry" type="number" step="5"> &deg;</label>
+      <label>z <input id="pz" type="number" step="10"> mm</label>
+      <label>yaw <input id="rz" type="number" step="5"> &deg;</label>
+    </div>
+    <p class="note small">R = Rz(yaw)&middot;Ry(pitch)&middot;Rx(roll). Tool pointing down: roll = 180&deg;, pitch = 0.</p>
+    <div class="row buttons">
+      <button id="btnMove" class="primary">Move</button>
+      <button id="btnDown" title="Keep the position, turn the tool to point straight down">Point tool down</button>
+    </div>
+    <div class="row buttons">
+      <span class="label">Gizmo</span>
+      <button id="gzTranslate" class="toggle on">Move</button>
+      <button id="gzRotate" class="toggle">Rotate</button>
+      <button id="gzSpace" class="toggle" title="Axes of the gizmo: base frame or tool frame">Base axes</button>
+    </div>
+    <div id="ikmsg" class="msg"></div>
+  </details>
+
+  <details open>
+    <summary>Arm configurations <span class="hint">same tool pose</span></summary>
+    <p class="note">The wrist is spherical, so the IK splits in two and has up to 8 closed-form solutions:
+      shoulder front/back &times; elbow &plusmn; &times; wrist &plusmn;. All reach the same tool pose.
+      Click one to move there.</p>
+    <table id="configs" class="configs"></table>
+  </details>
+
+  <details open>
+    <summary>Trajectory</summary>
+    <div class="row buttons">
+      <button id="btnAddWp">+ Add current pose</button>
+      <button id="btnClearWp">Clear</button>
+      <button id="btnDemoWp" title="The route of ros2 demo_trajectory.py">Demo route</button>
+    </div>
+    <ol id="waypoints"></ol>
+    <div class="row">
+      <label>Interpolation
+        <select id="interp">
+          <option value="joint">Joint space (quintic)</option>
+          <option value="linear">Straight tool line (Cartesian)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>Speed <input id="speed" type="range" min="10" max="100" value="50"> <span id="speedVal">50</span> % of max</label>
+    </div>
+    <div class="row buttons">
+      <button id="btnPlay" class="primary">Play</button>
+      <button id="btnStop">Stop</button>
+      <label class="check"><input id="loop" type="checkbox"> Loop</label>
+      <label class="check"><input id="showPath" type="checkbox" checked> Tool path</label>
+    </div>
+    <div id="trajmsg" class="msg"></div>
+  </details>
+
+  <details>
+    <summary>View</summary>
+    <label class="check"><input id="showFrames" type="checkbox"> DH frames {0}&hellip;{6}</label>
+    <label class="check"><input id="showMeshes" type="checkbox" checked> CAD meshes</label>
+    <label class="check"><input id="showGizmo" type="checkbox" checked> IK gizmo</label>
+    <label class="check"><input id="showWorkspace" type="checkbox"> Wrist-centre workspace</label>
+    <div id="wsLegend" class="legend" hidden>
+      <span>near singular</span><span class="ramp"></span><span>well conditioned</span>
+      <p class="note small">Random q1..q3 inside the limits, wrist centre plotted, coloured by
+        a2&middot;d4&middot;|sin q3|&middot;r (elbow and shoulder factors of |det J|).
+        Collisions with the floor and the arm itself are not checked.</p>
+    </div>
+    <p class="note small">The meshes are the CAD parts placed by the URDF. They still show the CAD's 50 mm
+      wrist offset as an overlap; the kinematics are the corrected spherical wrist.</p>
+  </details>
+
+  <details>
+    <summary>DH parameters <span class="hint">robot_dh.m</span></summary>
+    <p class="note">Standard DH: A<sub>i</sub> = Rz(&theta;<sub>i</sub>) Tz(d<sub>i</sub>) Tx(a<sub>i</sub>)
+      Rx(&alpha;<sub>i</sub>), &theta;<sub>i</sub> = q<sub>i</sub> + offset<sub>i</sub>,
+      T = A<sub>1</sub>&middot;&middot;&middot;A<sub>6</sub>.</p>
+    <table id="dhtable" class="dh"></table>
+  </details>
+
+  <p class="footer">Same model as <code>matlab_sim/robot_dh.m</code> and the ROS 2 URDF.
+    <a href="check.html">Kinematics check</a></p>
+</aside>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

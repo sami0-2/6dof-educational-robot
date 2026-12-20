@@ -60,6 +60,8 @@ magnetic encoders.
     step_to_stl.sh          STEP parts -> STL meshes (metres, part frames), run in WSL
     src/eduarm_description/ URDF (generated) + xacro, ros2_control block, meshes, RViz, display.launch.py
     src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py
+  web_sim/                  Browser 3D kinematics simulator (three.js): sliders, IK gizmo, 8 IK
+                            configurations, trajectories, singularities; check.html self-test
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
   Proposal_Template.docx    Blank department proposal template
@@ -170,6 +172,20 @@ step). Holding the demo's "ready" pose, Gazebo's joint torques equal MATLAB's `g
 simulation runs at about 0.6-0.7× real time. If a `ros2 topic/control ...` command hangs, run
 `ros2 daemon stop` and retry.
 
+### Web simulator (browser)
+
+An interactive 3D view of the arm for teaching the kinematics: joint sliders, drag the tool to
+solve the IK, all 8 arm configurations of a pose, joint vs straight-line trajectories, singularities
+and the workspace. Serve `03_Software` and open the page (details in `03_Software/web_sim/README.md`):
+
+```powershell
+cd 03_Software
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+Then open <http://localhost:8765/web_sim/>. The self-test is <http://localhost:8765/web_sim/check.html>
+and must print PASS.
+
 ### Re-exporting from SolidWorks
 
 1. In SolidWorks: *Tools → Simscape Multibody Link → Export → Simscape Multibody* into `03_Software/matlab_sim`.
@@ -197,7 +213,7 @@ gearbox + magnetic encoder.
 
 **MATLAB / Simscape**
 - [x] Verified DH model, IK, trajectory playback
-- [ ] Workspace, singularity and manipulability analysis
+- [ ] Workspace, singularity and manipulability analysis (interactive version in `web_sim`; MATLAB plots still missing)
 - [x] Dynamics: link masses from CAD, RNE model verified against Simscape torques (`verify_dynamics`)
 - [x] Actuator sizing: stepper pull-out curve × gear ratio vs. required torque (`size_actuators`);
       generic motor data, resized for the 50 kg arm (NEMA 34 / 42 / 17, 15:1 and 10:1 planetary)
