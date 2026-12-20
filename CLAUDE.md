@@ -187,6 +187,19 @@ ROS 2 Jazzy runs in the user's WSL (Gazebo Harmonic is the matching simulator).
   Mechanics Explorer.
 - View: `ros2 launch eduarm_description display.launch.py` (RViz + joint sliders). Hand-published
   `/joint_states` need `header: {stamp: now}`: TF drops stamp-0 data.
+- xacro args of `eduarm.urdf.xacro`: `hardware:=none|gazebo|mock` (`eduarm.ros2_control.xacro`: position
+  command, position/velocity/effort state per joint; gazebo also adds the `world` link and the
+  gz_ros2_control plugin) and `controllers_file:=` (needed with gazebo).
+- `eduarm_bringup`: `sim.launch.py [gui:=false] [rviz:=false]` = Gazebo `empty.sdf` (1 ms step) + /clock
+  bridge + robot_state_publisher + spawn + spawners (joint_state_broadcaster, then arm_controller = JTC,
+  position, `config/controllers.yaml`, 1 kHz). GZ_SIM_RESOURCE_PATH is set in the launch file (meshes).
+  `demo_trajectory.py` sends home → ready → left → right → ready → home (tool down) and checks the result.
+  Verified 2026-12-20: SUCCESS, final error < 1e-7 rad; ready-pose joint efforts = MATLAB `gravload`
+  within 0.1 %. Runs at ~0.6-0.7× real time in WSL.
+- Testing from the shell: use your own `ROS_DOMAIN_ID` (not 0, the user's) and stop leftovers
+  (`pkill -f "gz sim"`) before a rerun, or spawners talk to the old controller_manager. `ros2 launch` output
+  to a file is block-buffered, so don't poll the log for readiness. A hung `ros2` CLI = stale daemon:
+  `ros2 daemon stop`.
 
 ## Conventions
 - SI units in scripts (m, rad, kg). smiData is in mm and kg·mm² as smimport writes it.

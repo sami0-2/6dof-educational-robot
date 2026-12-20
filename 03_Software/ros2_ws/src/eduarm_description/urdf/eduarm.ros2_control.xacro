@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!-- ros2_control description of the arm: which hardware drives the joints and which
+     interfaces each joint offers to controllers.
+       hardware = gazebo : gz_ros2_control drives the joints inside Gazebo Harmonic
+       hardware = mock   : mock_components/GenericSystem copies each command straight
+                           to the state (no physics; for testing controllers and MoveIt)
+     Command interface: joint POSITION (the simulator's joint servo tracks it). The
+     thesis controller (PID + gravity compensation / computed torque) will use effort.
+     Joint names and order match eduarm.urdf (joint1..joint6 = J1..J6). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="eduarm_joint_interfaces" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="eduarm_ros2_control" params="hardware">
+    <ros2_control name="EduArmSystem" type="system">
+      <hardware>
+        <xacro:if value="${hardware == 'gazebo'}">
+          <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+        </xacro:if>
+        <xacro:if value="${hardware == 'mock'}">
+          <plugin>mock_components/GenericSystem</plugin>
+          <param name="calculate_dynamics">true</param>
+        </xacro:if>
+      </hardware>
+      <xacro:eduarm_joint_interfaces name="joint1"/>
+      <xacro:eduarm_joint_interfaces name="joint2"/>
+      <xacro:eduarm_joint_interfaces name="joint3"/>
+      <xacro:eduarm_joint_interfaces name="joint4"/>
+      <xacro:eduarm_joint_interfaces name="joint5"/>
+      <xacro:eduarm_joint_interfaces name="joint6"/>
+    </ros2_control>
+  </xacro:macro>
+
+</robot>

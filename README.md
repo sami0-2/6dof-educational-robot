@@ -58,7 +58,8 @@ magnetic encoders.
     verify_urdf.m           Checks the URDF against robot_dh / robot_dyn and the meshes; prints PASS
   ros2_ws/                  ROS 2 Jazzy workspace (sources; built in WSL, see below)
     step_to_stl.sh          STEP parts -> STL meshes (metres, part frames), run in WSL
-    src/eduarm_description/ URDF (generated) + xacro, meshes, RViz config, display.launch.py
+    src/eduarm_description/ URDF (generated) + xacro, ros2_control block, meshes, RViz, display.launch.py
+    src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
   Proposal_Template.docx    Blank department proposal template
@@ -155,11 +156,19 @@ mkdir -p ~/eduarm_ws && ln -s /mnt/c/<path to repo>/03_Software/ros2_ws/src ~/ed
 cd ~/eduarm_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
 source install/setup.bash
 ros2 launch eduarm_description display.launch.py      # RViz + joint sliders
+ros2 launch eduarm_bringup sim.launch.py              # Gazebo + ros2_control (+ RViz); gui:=false headless
+ros2 run eduarm_bringup demo_trajectory.py            # in a 2nd terminal: arm moves through 5 poses
 ```
 
 The URDF is generated, never edited by hand: in MATLAB run `export_urdf` then `verify_urdf` (must print
 PASS). After a SolidWorks re-export also run `bash 03_Software/ros2_ws/step_to_stl.sh` in WSL first.
 Additions such as ros2_control or a gripper go in `urdf/eduarm.urdf.xacro`.
+
+In Gazebo the joints take position commands from `joint_trajectory_controller` at 1 kHz (1 ms physics
+step). Holding the demo's "ready" pose, Gazebo's joint torques equal MATLAB's `gravload` within 0.1 %
+(J2 −51.86 N·m, J3 −26.19 N·m), so the URDF's masses reach the physics engine correctly. In WSL the
+simulation runs at about 0.6-0.7× real time. If a `ros2 topic/control ...` command hangs, run
+`ros2 daemon stop` and retry.
 
 ### Re-exporting from SolidWorks
 
@@ -205,7 +214,9 @@ gearbox + magnetic encoder.
 - [x] URDF/xacro generated from `robot_dh.m` (same zero pose, axes, limits, CAD inertia), meshes from the
       STEP files (`export_urdf`, `verify_urdf`)
 - [x] RViz visualisation (`robot_state_publisher`, `joint_state_publisher_gui`)
-- [ ] `ros2_control` + Gazebo Harmonic (`gz_ros2_control`, `joint_trajectory_controller`)
+- [x] `ros2_control` + Gazebo Harmonic (`gz_ros2_control`, `joint_trajectory_controller`, `eduarm_bringup`)
+- [ ] Effort-controlled joints with the thesis controller (PID + gravity compensation, computed torque)
+      as a ros2_control controller, compared with the MATLAB results
 - [ ] MoveIt 2 configuration (planning, collision checking)
 - [x] Cross-check: ROS 2 forward kinematics vs `robot_dh.m` (`verify_urdf`, and TF `tool0` matches `fkine`)
 
