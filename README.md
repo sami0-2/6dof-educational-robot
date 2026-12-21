@@ -65,8 +65,9 @@ magnetic encoders.
     src/eduarm_description/ URDF (generated) + xacro, ros2_control block, meshes, RViz, display.launch.py
     src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py,
                             gui.config (window layout), worlds/eduarm_record.sdf + record_gazebo_video.sh
-  web_sim/                  Browser 3D kinematics simulator (three.js): sliders, IK gizmo, 8 IK
-                            configurations, trajectories, singularities; check.html self-test
+  web_sim/                  Browser 3D simulator (three.js): sliders, IK gizmo, 8 IK configurations,
+                            trajectories, singularities; pick-and-place and painting in closed loop
+                            with PID / computed torque (port of the MATLAB model); check.html self-test
 04_Docs/
   Proposal.docx             Thesis proposal (title filled in, body still template text)
   Proposal_Template.docx    Blank department proposal template
@@ -181,9 +182,11 @@ simulation runs at about 0.6-0.7× real time. If a `ros2 topic/control ...` comm
 
 ### Web simulator (browser)
 
-An interactive 3D view of the arm for teaching the kinematics: joint sliders, drag the tool to
-solve the IK, all 8 arm configurations of a pose, joint vs straight-line trajectories, singularities
-and the workspace. Serve `03_Software` and open the page (details in `03_Software/web_sim/README.md`):
+An interactive 3D view of the arm for teaching: joint sliders, drag the tool to solve the IK, all 8
+arm configurations of a pose, joint vs straight-line trajectories, singularities and the workspace.
+Its Tasks panel runs pick-and-place and painting in closed loop with the PID or the computed-torque
+controller, a JavaScript port of the MATLAB model that gives the same results, and plays them back
+with the gripper, cube and paint. Serve `03_Software` and open the page (details in `03_Software/web_sim/README.md`):
 
 ```powershell
 cd 03_Software

@@ -16,6 +16,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as K from './kinematics.js';
 import { parseURDF, originT } from './urdf.js';
+import { initTasks } from './tasks_ui.js';
 
 const PKG = '../ros2_ws/src/eduarm_description/';
 const URDF_URL = PKG + 'urdf/eduarm.urdf';
@@ -37,6 +38,7 @@ const state = {
   qPrev: POSES.Ready.slice(),
   qd: [0, 0, 0, 0, 0, 0],
   dragging: false,
+  tasks: null,      // the Tasks panel (tasks_ui.js), once loaded
   targetOK: true,
   anim: null,
   waypoints: [],
@@ -203,7 +205,7 @@ scene.add(gizmo.getHelper ? gizmo.getHelper() : gizmo);
 gizmo.addEventListener('dragging-changed', (e) => {
   orbit.enabled = !e.value;
   state.dragging = e.value;
-  if (e.value) stopAnim();
+  if (e.value) { stopAnim(); state.tasks?.pause(); }
   else if (!state.targetOK) { syncTarget(); setMsg('ikmsg', 'Out of reach or outside the joint limits: the target went back to the tool.', 'bad'); setTargetOK(true); }
 });
 gizmo.addEventListener('objectChange', () => {
@@ -284,6 +286,7 @@ function buildJointPanel() {
     const [range, num] = row.querySelectorAll('input');
     const onInput = (v) => {
       stopAnim();
+      state.tasks?.pause();
       const q = state.q.slice();
       q[i] = Math.max(lo, Math.min(hi, Number(v))) * D2R;
       setQ(q);
@@ -316,6 +319,7 @@ function setQ(q, opts = {}) {
   if (!opts.fromTarget && !state.dragging) { syncTarget(); setTargetOK(true); }
   if (state.anim && $('showPath').checked) pushPath(K.posOf(Ts[6]));
   updateReadouts(Ts[6]);
+  state.tasks?.onPose(q);
 }
 
 const fmt = (v, w = 7, d = 3) => v.toFixed(d).replace('-0.000', ' 0.000').padStart(w);
@@ -479,6 +483,7 @@ function stopAnim() { state.anim = null; }
 
 function moveJoint(qGoal) {
   stopAnim();
+  state.tasks?.pause();
   setMsg('ikmsg', '');
   startAnim([jointSegment(state.q, qGoal)]);
 }
@@ -541,6 +546,7 @@ function playTrajectory() {
   }
   setMsg('trajmsg', text, 'ok');
   stopAnim();
+  state.tasks?.pause();
   if (loop) {
     // run the lead-in once, then loop the route
     const lead = segments[0];
@@ -610,6 +616,7 @@ function wireControls() {
     workspace.visible = e.target.checked;
     $('wsLegend').hidden = !e.target.checked;
   };
+  $('showCell').onchange = (e) => state.tasks?.setVisible(e.target.checked);
   $('showPath').onchange = (e) => { pathLine.visible = e.target.checked; };
 }
 
@@ -621,6 +628,7 @@ function frame(now) {
   lastT = now;
   const wasAnim = state.anim;
   stepAnim(now);
+  state.tasks?.update(now);
   if (wasAnim && !state.anim && wasAnim.onDone) wasAnim.onDone();
 
   // joint speeds (smoothed), shown as a share of the target maximum
@@ -662,6 +670,14 @@ async function main() {
   // For the browser console (F12): e.g. eduarm.K.fkine(eduarm.state.q), eduarm.setQ([0, 0.5, 1, 0, 0, 0])
   window.eduarm = { K, state, setQ, stepAnim };
   requestAnimationFrame(frame);
+  try {
+    state.tasks = await initTasks({ robotRoot, setQ, stopKinematics: stopAnim });
+    state.tasks.onPose(state.q);
+  } catch (e) {
+    $('tasks').innerHTML = `<p class="msg bad">Could not load the task simulation: ${e.message}.
+      It needs <code>web_sim/data/eduarm_params.json</code> (run <code>export_web_params</code> in MATLAB).</p>`;
+    console.error(e);
+  }
 }
 
 main();

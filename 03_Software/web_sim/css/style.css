@@ -154,3 +154,34 @@ th { color: var(--muted); font-weight: 500; }
   #viewport { height: 60vh; flex: none; }
   #panel { width: 100%; border-left: none; }
 }
+
+/* ---------- tasks ---------- */
+.mono { font-family: var(--mono); font-size: 12px; }
+.seg button { flex: 1; }
+details.sub { border: none; padding: 2px 0 4px; }
+details.sub summary { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.progress { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--blue); transition: width 0.2s; }
+#tkTime { flex: 1; accent-color: var(--accent); }
+.results { margin: 6px 0; }
+.results th { vertical-align: bottom; line-height: 1.15; }
+.results tr[data-run] { cursor: pointer; }
+.results tr[data-run]:hover td { background: var(--panel-2); }
+.results tr.sel td { background: var(--panel-2); }
+.results tr.ref td { color: var(--muted); font-size: 11px; }
+.results td.tag { text-align: left; font-family: system-ui, sans-serif; white-space: nowrap; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.chart { position: relative; margin: 8px 0 4px; }
+.chart canvas { width: 100%; height: 170px; display: block; cursor: crosshair; }
+.chart-title { font-size: 12px; color: var(--text); margin-bottom: 2px; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+.legend-row i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: 3px; }
+.legend-row i.band { height: 10px; vertical-align: -1px; background: rgba(255, 255, 255, 0.12); }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 2; min-width: 170px;
+  background: rgba(20, 24, 30, 0.95); border: 1px solid var(--line); border-radius: 5px;
+  padding: 5px 8px; font-size: 11.5px; color: var(--text);
+}
+.tooltip .tt { color: var(--muted); margin-bottom: 2px; }
+.tooltip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.legend .ramp.paint { background: linear-gradient(90deg, #f3f1ea, #9dc8f7 38%, #257de0 77%, #0e3d7e); }

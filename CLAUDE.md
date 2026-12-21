@@ -53,7 +53,7 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
   (Renamed from `03_Firmware_Code/xml/` on 2026-12-19.) Ask before restructuring `matlab_sim/`.
 - `03_Software/ros2_ws/` – the ROS 2 Jazzy workspace sources (see ROS 2 below).
-- `03_Software/web_sim/` – browser 3D kinematics simulator (see Web simulator below).
+- `03_Software/web_sim/` – browser 3D simulator: kinematics + closed-loop tasks (see Web simulator below).
 - `04_Docs/` – `Proposal.docx` (still template text) and `Proposal_Template.docx` (blank department template).
   PDF exports are not kept here; submitted PDFs go to `06_Releases/` as `YYYY-MM-DD_<Deliverable>.pdf`.
 
@@ -68,6 +68,7 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
 - `scale_smidata_mass.m` – scales the smiData mass properties to `cfg.massRef` (see Mass scaling).
 - `export_urdf.m`, `verify_urdf.m` – generate and check the ROS 2 URDF (see ROS 2).
 - `animate_arm.m`, `record_videos.m`, `presentation_demo.m` – presentation (see Presentation demo).
+- `export_web_params.m` – writes `web_sim/data/eduarm_params.json` (see Web simulator).
 
 ## Dynamics and control (walkthrough: `04_Docs/Controller_Design.md`)
 - `robot_dyn.m` – `robot_dh` + link m/r/I from smiData (link i = part moved by joint i). `verify_dynamics.m`
@@ -231,9 +232,18 @@ ROS 2 Jazzy runs in the user's WSL (Gazebo Harmonic is the matching simulator).
   IK there is closed-form (Pieper, 8 solutions, wrapped into the limits nearest the seed).
 - Meshes are placed by the URDF chain (`js/urdf.js`), all numbers come from the DH model.
   `check.html` must print PASS (DH vs URDF, joint axes, limits, IK round trip, |det J| formula).
-- Only kinematics: no dynamics, controller or collisions. `window.eduarm` exposes `K`, `state`, `setQ`
+- Tasks panel (`js/dynamics.js`, `planner.js`, `spray.js`, `sim.js`, `sim_worker.js`, `tasks_ui.js`) is a
+  hand port of the closed loop: `rne_dh`, `joint_controller`, `control_params`, `motor_torque_limit`,
+  `plan_task`, `task_*`, `tool_object_forces`, `spray_deposit`, `simulate_controller`'s metrics. Change it
+  together with them. All its numbers come from `data/eduarm_params.json`, written by
+  `matlab_sim/export_web_params.m` (~3 min; also MATLAB reference values and `task_results.csv`): re-run it
+  after changes to robot_dyn, actuators, control, workcell or tasks, or after `run_tasks`.
+- `check.html` also checks RNE/gains/plan/planned paint against that JSON (to rounding) and the four
+  closed-loop task runs against `task_results.csv` (within ~1.5 %: fixed 0.1 ms step vs ode23t).
+- No collisions between links. `window.eduarm` exposes `K`, `state`, `setQ`, `stepAnim`
   for the browser console. A hidden Claude Browser pane does not run requestAnimationFrame: step
-  animations by hand with `eduarm.stepAnim(t0 + t*1000)` when testing from there.
+  animations by hand with `eduarm.stepAnim(t0 + t*1000)`, and move task playback with the `tkTime`
+  slider (dispatch an `input` event), when testing from there. The worker runs either way.
 
 ## Conventions
 - SI units in scripts (m, rad, kg). smiData is in mm and kg·mm² as smimport writes it.

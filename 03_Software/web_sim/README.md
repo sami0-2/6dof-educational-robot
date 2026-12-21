@@ -1,8 +1,14 @@
 # EduArm web simulator
 
-An interactive 3D kinematics simulator of the arm that runs in the browser. It shows the CAD
-meshes and uses the same model as `matlab_sim/robot_dh.m` and the ROS 2 URDF. Plain HTML +
-JavaScript modules with three.js; nothing to install or build.
+An interactive 3D simulator of the arm that runs in the browser. It shows the CAD meshes and uses
+the same model as `matlab_sim/robot_dh.m` and the ROS 2 URDF. It has two halves:
+
+- **Kinematics**: joint sliders, the IK gizmo, the 8 arm configurations, trajectories, singularities.
+- **Tasks**: the pick-and-place and painting tasks run in closed loop with the PID or the
+  computed-torque controller. This is a JavaScript port of the MATLAB model (`arm_control.slx`):
+  the same planner, controller, stepper drives, gripper and spray, and the same results.
+
+Plain HTML + JavaScript modules with three.js; nothing to install or build.
 
 ## Run it
 
@@ -19,12 +25,14 @@ Then open <http://localhost:8765/web_sim/> in the browser. three.js is loaded fr
 so the first load needs internet access. The meshes are Git LFS files: if they fail to load, run
 `git lfs pull`.
 
-`check.html` (<http://localhost:8765/web_sim/check.html>) is the self-test. It must print **PASS**.
+`check.html` (<http://localhost:8765/web_sim/check.html>) is the self-test. It must print **PASS**
+(it takes about 20 s, because it runs all four task simulations).
 
 ## What you can do
 
 | Panel | What it shows |
 |---|---|
+| Tasks | Choose pick-and-place or painting, PID + gravity or computed torque (CTC), the bandwidth, and optionally a model error (the controller's belief of the link masses, an unknown payload). *Simulate* runs the closed loop in the background (pick-and-place about 1 s, painting about 5-10 s). The table keeps the last 3 runs per task, next to the MATLAB result of the same case where there is one. Click a run to play it: the arm, gripper, cube and paint move as simulated; the planned (dashed) and real tool paths are drawn. The chart is the tool position error over time on a log scale, with the gripper-closed or spraying phases shaded; hover it to read values, click it to jump there. |
 | Joints | One slider per joint, inside the limits `cfg.qlim`, so you see forward kinematics directly. Hovering a row highlights the link that joint moves. The bar under each slider is the joint speed as a share of `cfg.qdMaxRef`; it turns red above 100 %. Presets: the Home / Ready / Left / Right poses of `demo_trajectory.py`. |
 | Tool pose | `T = fkine(q)` as a 4x4 matrix, plus x y z and roll/pitch/yaw (`R = Rz(yaw) Ry(pitch) Rx(roll)`). Type a pose and press *Move*, or drag the amber gizmo in the view. While you drag, the inverse kinematics (IK) is solved every frame. *Point tool down* keeps the position and turns the tool to point straight down. |
 | Arm configurations | All 8 closed-form IK solutions for the current tool pose: shoulder front/back × elbow ± × wrist ±. Grey rows break a joint limit. Click a row to move there: the tool stays in place while the arm changes shape. |
@@ -61,8 +69,48 @@ near the wrist, elbow and shoulder singularities, and a warning when part of the
 - **Joint moves**: every joint follows a quintic from rest to rest. The duration is set so the
   fastest joint just reaches its `qdMaxRef` (the quintic's peak speed is 15/8 × the average).
 
-The page has no dynamics, controller or collision checking. Those live in the MATLAB
-(`arm_control.slx`) and Gazebo simulations.
+## The tasks, step by step
+
+The Tasks panel runs the same chain as `simulate_controller.m`, in `js/sim.js`:
+
+1. **Plan** (`planner.js`, port of `plan_task.m`): the task is a list of steps on tool poses
+   `[x y z yaw]` with the tool pointing down: joint moves, straight lines, waits. IK every 10 ms
+   (Newton, seeded with the previous solution), then a clamped cubic spline through those points
+   gives `q`, `qd`, `qdd` every 1 ms. Also the gripper command (0 open … 1 closed) and the spray
+   on/off signal.
+2. **Measure** (`dynamics.js` `JointController`): every 1 ms the controller reads the joint angles
+   through a 14-bit encoder on each motor shaft (so the angle is rounded to `2π / (2¹⁴·G)`). It
+   estimates the speed by a backward difference smoothed by a 100 Hz low-pass filter.
+3. **Decide** the motor torque, one of:
+   - **PID + gravity**: `τ = Kp·e + Kd·ė + Ki·∫e + g(q)`. Each joint is its own loop; only
+     gravity uses the model. The gains are tuned for the smallest inertia the joint ever sees,
+     so where the arm is stretched out (more inertia) it is slower and lags behind.
+   - **Computed torque (CTC)**: `τ = M(q)·(q̈d + Kd·ė + Kp·e + Ki·∫e) + C(q,q̇)·q̇ + g(q)`.
+     The model cancels the arm's own inertia and coupling at every pose, so every joint follows the
+     same error equation `ë + Kd·ė + Kp·e + Ki·∫e = 0`, with three poles at `−2π·bandwidth`.
+   Both know the tool's mass and, while the gripper is closed, the cube's. The torque is capped at
+   the motor's limit, and it reaches the motor one sample (1 ms) later, as in the Simulink model.
+4. **Drive**: the stepper can give at most its pull-out torque, which falls with speed
+   (`pullOut`, port of `motor_torque_limit.m`). The gearbox multiplies it by `G·η`.
+5. **Move** the arm: `(M(q) + Jr)·q̈ = τ_motor − C(q,q̇)·q̇ − g(q) − friction(q̇) + Jᵀ·F_tool`.
+   `Jr = Jm·G²` is the rotor inertia seen through the gearbox; friction is Simscape's
+   Stribeck/Coulomb/viscous curve. Integrated with 0.1 ms steps (10 per control period).
+6. **Grip and paint**: the cube is a free body. The table pushes it up with a stiff spring-damper;
+   while the gripper is closed, a spring-damper pulls it to the grasp pose, and the opposite force
+   acts on the tool (`tool_object_forces.m`). The airbrush lays a Gaussian spot of paint where the
+   spray axis meets the canvas, every 5 ms (`spray.js`, port of `spray_deposit.m`).
+
+The results are the numbers of `run_tasks.m`: the largest tool position error, the peak torque as a
+share of the motor's limit, where the cube ends up (place error, yaw error, slip in the gripper) and
+how even the paint is (coverage ≥ 90 % of the target, unevenness = std/mean, thinnest point).
+
+**How close to MATLAB?** `check.html` compares everything. The inverse dynamics, gains, plan and
+paint of the planned path agree to rounding. The closed-loop results agree within about 1.5 %
+(for example pick-and-place, PID: max tool error 15.9 mm here, 16.1 mm in MATLAB; CTC: 0.101 mm
+in both). The small difference is the integrator: Simscape uses a variable-step solver (ode23t),
+the page a fixed 0.1 ms step.
+
+The page does no collision checking between the arm's links.
 
 ## Files
 
@@ -72,13 +120,26 @@ css/style.css
 js/kinematics.js  DH model, fkine, closed-form IK, Jacobian. Mirror of robot_dh.m, no three.js
 js/urdf.js        reads eduarm.urdf, URDF forward kinematics
 js/app.js         3D scene, meshes, gizmo, panels, trajectories
-check.html        self-test page (js/check.js): DH vs URDF, IK, manipulability; prints PASS
+js/dynamics.js    inverse dynamics (RNE, port of rne_dh.m), M(q), drives, friction, the joint controller
+js/planner.js     the two tasks and the planner (port of task_*.m and plan_task.m)
+js/spray.js       paint deposit and statistics (port of spray_deposit.m)
+js/sim.js         the closed loop (arm, drives, controller, cube, gripper), result numbers
+js/sim_worker.js  runs planner + sim.js in a Web Worker so the page stays responsive
+js/tasks_ui.js    Tasks panel, work cell (table, canvas, cube, gripper), playback, error chart
+data/eduarm_params.json  every number of the dynamics and tasks, written by matlab_sim/export_web_params.m
+check.html        self-test page (js/check.js); prints PASS
 ```
 
 **Keep it in sync**: the meshes are placed by the URDF chain, while every number on the page comes
 from the DH table in `kinematics.js`. If `robot_dh.m` changes (geometry or limits), update `DH`, `QLIM`
 and `QD_MAX` in `kinematics.js`, regenerate the URDF (`export_urdf`, `verify_urdf`), and reopen
 `check.html`: it fails until the two agree.
+
+The dynamics and tasks take their numbers only from `data/eduarm_params.json` (link masses and
+inertias, drives, controller settings, work cell, and MATLAB reference values for the checks). After
+a change to `robot_dyn`, `actuator_params`, `control_params`, `workcell` or the task files, run
+`export_web_params` in `matlab_sim/` (~3 min) and reopen `check.html`. After a new `run_tasks`, run
+it too, so the table compares with the new MATLAB results.
 
 In the browser console (F12), `eduarm.K` is the kinematics module and `eduarm.state.q` the current
 joint angles. Example: `eduarm.K.fkine(eduarm.state.q)`, or `eduarm.setQ([0, 0.5, 1, 0, 0, 0])`.

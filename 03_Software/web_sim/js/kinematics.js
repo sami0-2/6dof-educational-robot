@@ -141,7 +141,9 @@ function wrapNear(a, s, [lo, hi]) {
   for (let k = -3; k <= 3; k++) {
     const v = a + 2 * PI * k;
     if (v < lo - 1e-9 || v > hi + 1e-9) continue;
-    if (best === null || Math.abs(v - s) < Math.abs(best - s)) best = v;
+    const dv = Math.abs(v - s), db = best === null ? Infinity : Math.abs(best - s);
+    // ties (e.g. +180 vs -180 deg from a seed of 0) go to the larger angle, as in MATLAB's planner
+    if (dv < db - 1e-9 || (Math.abs(dv - db) <= 1e-9 && v > best)) best = v;
   }
   return best;
 }
