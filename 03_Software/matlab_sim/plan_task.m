@@ -20,10 +20,13 @@ function ref = plan_task(steps, tcp0, name)
 %     speed   m/s, for 'accel' / 'const' / 'decel'
 %     grip    gripper command during the step: 0 open, 1 closed
 %     spray   airbrush on (1) / off (0) during the step
+%     obj     (optional) which loose object the fingers close on during the
+%             step (1..M, 0 = none); default 1 (the cube)
 %
 %   ref : as ref_trajectory (t, q, qd, qdd at 1 kHz, DH angles) plus
 %     grip  (Nx1) smooth 0..1 finger command (closes/opens in W.grip.tRamp)
 %     spray (Nx1) airbrush on/off
+%     held  (Nx1) the step's obj (object in the fingers), stepwise
 %     tcp   (Nx3) planned TCP position, m
 %     stepStart (1 x numel(steps)) start time of each step, s
 %
@@ -123,7 +126,8 @@ ref.stepStart = tStart(1:end-1);
 
 %% 4. Gripper and airbrush signals
 gripCmd = [steps.grip];  sprayCmd = [steps.spray];
-ref.grip = zeros(size(t));  ref.spray = zeros(size(t));
+if isfield(steps, 'obj'), objCmd = [steps.obj]; else, objCmd = ones(1, nS); end
+ref.grip = zeros(size(t));  ref.spray = zeros(size(t));  ref.held = zeros(size(t));
 g = 0;
 for i = 1:nS
     in = t >= tStart(i) & t < tStart(i+1) + (i == nS)*dt;
@@ -131,6 +135,7 @@ for i = 1:nS
     ref.grip(in) = g + (gripCmd(i) - g) * (1 - cos(pi*ramp)) / 2;   % smooth close / open
     g = gripCmd(i);
     ref.spray(in) = sprayCmd(i);
+    ref.held(in) = objCmd(i);
 end
 
 %% 5. Checks

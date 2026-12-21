@@ -1,25 +1,37 @@
 #!/usr/bin/env bash
-# record_gazebo_video.sh  Record the Gazebo demo (demo_trajectory.py) to an MP4 video.
+# record_gazebo_video.sh  Record a Gazebo run to an MP4 video.
 #
-#   ros2 run eduarm_bringup record_gazebo_video.sh [output.mp4]
+#   ros2 run eduarm_bringup record_gazebo_video.sh [output.mp4] [demo|hanoi]
 #
-# Default output: 05_Media/videos/gazebo_demo.mp4 in the repository.
-# Starts sim.launch.py headless (no windows) in worlds/eduarm_record.sdf, whose
-# fixed camera records through the CameraVideoRecorder system
-# (/camera/record_video). Then it runs the demo trajectory, stops recording and
-# shuts the simulation down. Frames are taken at sim time, so the video plays at
-# real speed. Takes about 2 minutes. Stop any running simulation first.
+#   demo  (default) demo_trajectory.py in worlds/eduarm_record.sdf
+#         -> 05_Media/videos/gazebo_demo.mp4, about 2 minutes
+#   hanoi hanoi_task.py (Tower of Hanoi) in worlds/eduarm_hanoi.sdf (hanoi.launch.py)
+#         -> 05_Media/videos/gazebo_hanoi.mp4, about 4 minutes
+#   An empty first argument ("") keeps the default output.
+#
+# Starts the simulation headless (no windows); the world's fixed camera records
+# through the CameraVideoRecorder system (/camera/record_video). Then it runs the
+# task, stops recording and shuts the simulation down. Frames are taken at sim
+# time, so the video plays at real speed. Stop any running simulation first.
 set -eo pipefail
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 repo_videos="$here/../../../../../05_Media/videos"
-out="$(realpath -m "${1:-$repo_videos/gazebo_demo.mp4}")"
+task="${2:-demo}"
+case "$task" in
+  demo)  launch=(sim.launch.py world:="$(ros2 pkg prefix eduarm_bringup)/share/eduarm_bringup/worlds/eduarm_record.sdf")
+         runner=demo_trajectory.py ;;
+  hanoi) launch=(hanoi.launch.py); runner=hanoi_task.py ;;
+  *) echo "Unknown task '$task' (demo or hanoi)" >&2; exit 1 ;;
+esac
+out="$(realpath -m "${1:-$repo_videos/gazebo_$task.mp4}")"
 mkdir -p "$(dirname "$out")"
-world="$(ros2 pkg prefix eduarm_bringup)/share/eduarm_bringup/worlds/eduarm_record.sdf"
 log=/tmp/eduarm_record_sim.log
 svc=/camera/record_video
 
-if pgrep -f "[g]z sim" > /dev/null; then
-  echo "A Gazebo simulation is already running: stop it first." >&2
+# Another simulation in the same Gazebo partition would share the world's topics and
+# services (a different GZ_PARTITION is fine).
+if timeout 10 gz service -l 2>/dev/null | grep -q "^/world/"; then
+  echo "A Gazebo simulation is already running (GZ_PARTITION='${GZ_PARTITION:-}'): stop it first." >&2
   exit 1
 fi
 
@@ -32,12 +44,12 @@ echo "Starting the simulation headless (log: $log) ..."
 # Gazebo encodes into a temporary file in its CURRENT folder and then moves it to
 # save_filename; that move fails from a Windows folder (/mnt/c) to /tmp.
 cd /tmp
-ros2 launch eduarm_bringup sim.launch.py gui:=false rviz:=false world:="$world" > "$log" 2>&1 &
-sim=$!
+setsid ros2 launch eduarm_bringup "${launch[@]}" gui:=false rviz:=false > "$log" 2>&1 &
+sim=$!                                     # its own process group: stop only what it started
 cleanup() {
-  kill -INT $sim 2>/dev/null || true
+  kill -INT -- -$sim 2>/dev/null || true
   sleep 5
-  pkill -f "[g]z sim" || true
+  kill -KILL -- -$sim 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -48,12 +60,12 @@ done
 timeout 10 gz service -l 2>/dev/null | grep -q "^$svc\$" || { echo "No camera service: see $log" >&2; exit 1; }
 sleep 12                                   # spawn + controllers (about 10 s)
 
-tmp=/tmp/eduarm_gazebo_demo.mp4            # written in Linux, copied at the end
+tmp=/tmp/eduarm_gazebo_$task.mp4            # written in Linux, copied at the end
 rm -f "$tmp"
 echo "Recording ..."
 record "start: true, format: \"mp4\", save_filename: \"$tmp\""
 sleep 2
-ros2 run eduarm_bringup demo_trajectory.py
+ros2 run eduarm_bringup "$runner"
 sleep 2
 record "stop: true"
 for _ in $(seq 1 30); do sleep 1; [ -s "$tmp" ] && break; done

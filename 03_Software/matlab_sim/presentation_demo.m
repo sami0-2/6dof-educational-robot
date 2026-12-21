@@ -24,10 +24,11 @@ test
 %% 3. Tool pointing straight down while the base turns a full circle
 circle_down
 
-%% 4. Results: PID vs computed torque, robustness, and the two tasks
+%% 4. Results: PID vs computed torque, robustness, and the three tasks
 media = fullfile('..', '..', '05_Media');
 plots = {'controller/tool_error_waypoints.png', 'controller/joint_error_fast.png', ...
-         'controller/robustness_summary.png', 'tasks/pick_place.png', 'tasks/paint_thickness.png'};
+         'controller/robustness_summary.png', 'tasks/pick_place.png', 'tasks/paint_thickness.png', ...
+         'tasks/hanoi.png'};
 for k = 1:numel(plots)
     figure('Name', plots{k}, 'NumberTitle', 'off', 'Color', 'w');
     image(imread(fullfile(media, plots{k})));
@@ -35,6 +36,7 @@ for k = 1:numel(plots)
 end
 disp(readtable(fullfile(media, 'controller', 'controller_comparison.csv')));
 disp(readtable(fullfile(media, 'tasks', 'task_results.csv')));
+disp(readtable(fullfile(media, 'tasks', 'hanoi_results.csv')));
 
 %% 5. The ROS 2 URDF matches the MATLAB model (prints PASS)
 verify_urdf

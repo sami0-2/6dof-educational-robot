@@ -1,0 +1,3 @@
+task,controller,max_tool_err_mm,peak_torque_use,saturated_pct,blocks_place_err_mm,blocks_slip_mm,tower_solved
+hanoi,PID,11.7064746386136,0.355999967110947,0,0.944527328093742,0.502849231937153,1
+hanoi,CTC,0.110457841026634,0.364229097338992,0,0.231784317869097,0.109064649659699,1

@@ -11,7 +11,8 @@ $matlab  = 'C:\Program Files\MATLAB\R2024b\bin\matlab.exe'
 $simDir  = Join-Path $repo '03_Software\matlab_sim'
 $media   = Join-Path $repo '05_Media'
 $distro  = 'Ubuntu-24.04'
-$rosEnv  = 'source /opt/ros/jazzy/setup.bash && source ~/eduarm_ws/install/setup.bash'
+# Cyclone DDS: Fast DDS (the default) stopped finding other nodes in this WSL (2026-12-21).
+$rosEnv  = 'export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && source /opt/ros/jazzy/setup.bash && source ~/eduarm_ws/install/setup.bash'
 $github  = 'https://github.com/sami0-2/6dof-educational-robot'
 
 function Invoke-Ros([string]$cmd) {
@@ -42,6 +43,8 @@ function Show-Menu {
     Write-Host '   4  ROS 2: RViz with joint sliders (no physics)'
     Write-Host '   5  ROS 2: start the Gazebo simulation (+ RViz), wait ~30 s'
     Write-Host '   6  ROS 2: run the demo motion in Gazebo (after 5)'
+    Write-Host '   H  ROS 2: start Gazebo with the Tower of Hanoi table, wait ~30 s'
+    Write-Host '   T  ROS 2: solve the Tower of Hanoi in Gazebo (after H, ~2 min)'
     Write-Host '   7  ROS 2: stop RViz / Gazebo'
     Write-Host '   8  Backup videos: play one'
     Write-Host '   9  Open the GitHub repository'
@@ -65,7 +68,8 @@ function Invoke-Prepare {
 
 function Open-Plots {
     $plots = 'controller\tool_error_waypoints.png', 'controller\joint_error_fast.png',
-             'controller\robustness_summary.png', 'tasks\pick_place.png', 'tasks\paint_thickness.png'
+             'controller\robustness_summary.png', 'tasks\pick_place.png', 'tasks\paint_thickness.png',
+             'tasks\hanoi.png'
     foreach ($p in $plots) {
         $f = Join-Path $media $p
         if (Test-Path $f) { Invoke-Item $f } else { Write-Host "missing: $f" -ForegroundColor Yellow }
@@ -96,10 +100,13 @@ while ($true) {
         '5' { Start-RosWindow 'eduarm Gazebo' 'ros2 launch eduarm_bringup sim.launch.py'
               Write-Host 'Gazebo is starting. When the arm stands upright (about 30 s), choose 6.' }
         '6' { Invoke-Ros 'ros2 run eduarm_bringup demo_trajectory.py' }
+        'H' { Start-RosWindow 'eduarm Gazebo Hanoi' 'ros2 launch eduarm_bringup hanoi.launch.py'
+              Write-Host 'Gazebo is starting. When the arm stands upright (about 30 s), choose T.' }
+        'T' { Invoke-Ros 'ros2 run eduarm_bringup hanoi_task.py' }
         '7' { Stop-Ros }
         '8' { Play-Video }
         '9' { Start-Process $github }
         'Q' { exit }
-        default { Write-Host 'Choose 0-9 or Q.' -ForegroundColor Yellow }
+        default { Write-Host 'Choose 0-9, H, T or Q.' -ForegroundColor Yellow }
     }
 }

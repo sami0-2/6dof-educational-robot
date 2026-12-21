@@ -11,7 +11,12 @@ function animate_arm(file, t, q, opts)
 %     cell   true: draw the work cell (workcell): table, canvas, gripper
 %            on the flange, and the cube if cubeP is given
 %     grip   Nx1 gripper command 0..1 (fingers open .. closed on the cube)
+%     held   Nx1 object in the fingers (sets how far they close; objP only)
 %     cubeP, cubeR  Nx3 / 3x3xN cube pose, DH base frame (simulate_controller)
+%     objP, objR    Nx3xM / 3x3xNxM poses of M objects (simulate_controller),
+%                   drawn instead of the cube, with
+%     objects       their sizes and colours (ref.objects: dims, color)
+%     pegs          Kx2 spots to mark on the table (Tower of Hanoi), labelled A, B, ...
 %     spray  Nx1 airbrush on/off: the nozzle's track is painted on the canvas
 %     err    Nx1 tool position error, m (shown as text)
 %     view   [azimuth elevation], deg (default [38 20])
@@ -63,8 +68,26 @@ if useCell
     hPalm = draw_box(ax, eye(4), W.tool.palm, [0.35 0.37 0.42]);
     hF(1) = draw_box(ax, eye(4), W.tool.finger, [0.35 0.37 0.42]);
     hF(2) = draw_box(ax, eye(4), W.tool.finger, [0.35 0.37 0.42]);
-    cubeP = o('cubeP', []);
-    if ~isempty(cubeP), hCube = draw_box(ax, eye(4), W.obj.size*[1 1 1], [0.85 0.2 0.15]); end
+    objP = o('objP', []);  objR = o('objR', []);
+    if isempty(objP) && ~isempty(o('cubeP', []))     % the cube = one object
+        objP = opts.cubeP;  objR = reshape(opts.cubeR, 3, 3, [], 1);
+        ob = struct('dims', W.obj.size*[1 1 1], 'color', [0.85 0.2 0.15]);
+    else
+        ob = o('objects', struct('dims', zeros(0, 3), 'color', zeros(0, 3)));
+    end
+    hObj = gobjects(1, size(objP, 3));
+    for k = 1:size(objP, 3)
+        hObj(k) = draw_box(ax, eye(4), ob.dims(k,:), ob.color(k,:));
+    end
+    pegs = o('pegs', zeros(0, 2));
+    for k = 1:size(pegs, 1)                          % spot outline + letter
+        sq = 0.05 * [-1 -1; 1 -1; 1 1; -1 1; -1 -1];
+        plot3(ax, pegs(k,1) + sq(:,1), pegs(k,2) + sq(:,2), (W.tableZ + 5e-4)*ones(5,1), ...
+              'Color', [0.35 0.3 0.25], 'LineWidth', 1.5);
+        text(ax, pegs(k,1) + 0.085, pegs(k,2), W.tableZ + 0.003, char('A' + k - 1), ...   % front edge
+             'FontSize', 14, 'FontWeight', 'bold', 'Color', [0.3 0.25 0.2], ...
+             'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom');  % above the table top
+    end
     hPaint = plot3(ax, NaN, NaN, NaN, '-', 'Color', [0.1 0.35 0.85], 'LineWidth', 9);
 end
 light(ax, 'Position', [1 -1 2], 'Style', 'infinite');
@@ -94,12 +117,17 @@ for f = 1:numel(tv)
         T6 = robot.fkine(qv(f,:)).T;
         set_box(hPalm, T6 * transl(0, 0, W.tool.palm(3)/2), W.tool.palm);
         g = 0; if ~isempty(grip), g = grip(i); end
-        fp = W.tool.openHalf - g * (W.tool.openHalf - W.tool.closedHalf);
+        closedHalf = W.tool.closedHalf;
+        held = o('held', []);
+        if ~isempty(held) && held(i) >= 1 && held(i) <= size(ob.dims, 1)
+            closedHalf = ob.dims(held(i), 1) / 2;    % fingers close on that object
+        end
+        fp = W.tool.openHalf - g * (W.tool.openHalf - closedHalf);
         zf = W.tool.palm(3) + W.tool.finger(3)/2;
         set_box(hF(1), T6 * transl( fp + W.tool.finger(1)/2, 0, zf), W.tool.finger);
         set_box(hF(2), T6 * transl(-fp - W.tool.finger(1)/2, 0, zf), W.tool.finger);
-        if ~isempty(cubeP)
-            set_box(hCube, [opts.cubeR(:,:,i) cubeP(i,:)'; 0 0 0 1], W.obj.size*[1 1 1]);
+        for k = 1:numel(hObj)
+            set_box(hObj(k), [objR(:,:,i,k) objP(i,:,k)'; 0 0 0 1], ob.dims(k,:));
         end
         if ~isempty(spray)
             nz = T6 * [0; 0; W.tool.nozzle; 1];

@@ -1,11 +1,13 @@
 # 6-DOF Educational Robot
 
 **Design and Control of an Open-Architecture 6 Degree of Freedom Educational Manipulator**
-BSc thesis project, Department of Electromechanical Engineering, AASTU (Addis Ababa).
+Course project for **Introduction to Robotics**, Department of Electromechanical Engineering, AASTU (Addis Ababa).
+The assignment: pick a real working robot, then model and recreate it in MATLAB (Peter Corke's Robotics
+Toolbox) and ROS 2. We chose the NEURA Robotics MAiRA cobot. The interactive web simulator is an extra.
 
 A full-size (about 1.2 m reach), six-joint, all-revolute serial arm. It is designed in SolidWorks,
-simulated in MATLAB/Simscape Multibody (kinematics with Peter Corke's Robotics Toolbox), and is planned
-to be simulated in ROS 2 Jazzy as well. The planned joint drives are stepper motors with gearboxes and
+simulated in MATLAB/Simscape Multibody (kinematics with Peter Corke's Robotics Toolbox), in ROS 2 Jazzy
+(RViz, Gazebo) and in a browser. The joint drives are modelled as stepper motors with gearboxes and
 magnetic encoders.
 
 ## Repository layout
@@ -41,40 +43,47 @@ magnetic encoders.
     ref_trajectory.m        Test trajectories: 'hold', 'waypoints', 'fast'
     control_params.m        PID / computed-torque gains (pole placement)
     joint_controller.m      The 1 kHz control law (encoder, velocity estimate, PID or CTC)
-    build_arm_control.m     Generates arm_control.slx (torque-driven arm + actuators + controller)
+    build_arm_control.m     Generates arm_control.slx (torque-driven arm + actuators + controller;
+                            arm_control_<n>obj.slx with n free objects, e.g. the 3 Hanoi blocks)
     simulate_controller.m   One closed-loop run -> errors, torques, saturation
     compare_controllers.m   PID vs CTC on all trajectories, table + plots to 05_Media
     robustness_test.m       Both controllers with a wrong model (link masses ±20 %, unknown payload)
     -- tasks: doing actual work --
-    workcell.m              Table, gripper (+ airbrush), cube, canvas: sizes, masses, positions
+    workcell.m              Table, gripper (+ airbrush), cube, canvas, Hanoi blocks: sizes, masses, positions
     plan_task.m             Tool moves (straight lines, joint moves, waits) -> joint reference
     task_pick_place.m       Move the cube from A to B, turning it 90 deg
     task_paint.m            Spray the canvas one colour (back-and-forth strokes)
-    tool_object_forces.m    Gripper hold and table contact on the cube (inside arm_control.slx)
+    task_hanoi.m            Tower of Hanoi: move 3 stacked blocks from A to C (7 moves, solved recursively)
+    tool_object_forces.m    Gripper hold, table and block-on-block contact (inside arm_control.slx)
     spray_deposit.m         Paint thickness on the canvas from the nozzle's motion
-    run_tasks.m             Both tasks with PID and computed torque, results + plots
+    run_tasks.m             Pick-and-place and painting with PID and computed torque, results + plots
+    run_hanoi.m             Tower of Hanoi with PID and computed torque, results + plot
     -- presentation --
     presentation_demo.m     The MATLAB part of the demo, one section per step (opened by demo.cmd)
     animate_arm.m           Renders the arm (CAD meshes, gripper, cube, paint) moving along q(t) to MP4
-    record_videos.m         The four backup videos in 05_Media/videos (kinematic demos + both tasks)
+    record_videos.m         The five backup videos in 05_Media/videos (kinematic demos + the three tasks)
     -- ROS 2 --
     export_urdf.m           Generates the URDF from robot_dh, the CAD part poses/masses and the drives
     verify_urdf.m           Checks the URDF against robot_dh / robot_dyn and the meshes; prints PASS
+    export_ros_task.m       Hanoi plan + blocks -> eduarm_bringup (hanoi_task.json, worlds/eduarm_hanoi.sdf)
   ros2_ws/                  ROS 2 Jazzy workspace (sources; built in WSL, see below)
     step_to_stl.sh          STEP parts -> STL meshes (metres, part frames), run in WSL
-    src/eduarm_description/ URDF (generated) + xacro, ros2_control block, meshes, RViz, display.launch.py
+    src/eduarm_description/ URDF (generated) + xacro, ros2_control block, gripper, meshes, RViz,
+                            display.launch.py
     src/eduarm_bringup/     Gazebo Harmonic simulation: controllers.yaml, sim.launch.py, demo_trajectory.py,
-                            gui.config (window layout), worlds/eduarm_record.sdf + record_gazebo_video.sh
+                            gui.config (window layout), worlds/eduarm_record.sdf + record_gazebo_video.sh,
+                            Tower of Hanoi (hanoi.launch.py, hanoi_task.py, worlds/eduarm_hanoi.sdf)
   web_sim/                  Browser 3D simulator (three.js): sliders, IK gizmo, 8 IK configurations,
-                            trajectories, singularities; pick-and-place and painting in closed loop
+                            trajectories, singularities; pick-and-place, painting and Tower of Hanoi
+                            in closed loop
                             with PID / computed torque (port of the MATLAB model); check.html self-test
 04_Docs/
-  Proposal.docx             Thesis proposal (title filled in, body still template text)
-  Proposal_Template.docx    Blank department proposal template
+  Proposal.docx             Report draft in the department format (title filled in, body still template text)
+  Proposal_Template.docx    Blank department template (format reference)
   Controller_Design.md      Walkthrough of the dynamics, actuator model and controllers, with results
 05_Media/
   controller/               Actuator sizing and controller comparison plots, results CSV
-  tasks/                    Pick-and-place and painting results and plots
+  tasks/                    Pick-and-place, painting and Tower of Hanoi results and plots
   web_sim/                  Screenshots of the web simulator's Tasks panel
   videos/                   Backup videos for the presentation (MP4, Git LFS)
 06_Releases/                (planned) submitted deliverables as PDF, YYYY-MM-DD_<Deliverable>.pdf
@@ -146,6 +155,7 @@ size_actuators     % motor/gearbox torque check + plot
 compare_controllers % builds arm_control.slx if needed, PID vs computed torque (~10 min)
 robustness_test    % both controllers with a wrong model / unknown payload (~20 min)
 run_tasks          % pick-and-place and spray painting, PID vs computed torque (~40 min)
+run_hanoi          % Tower of Hanoi, PID vs computed torque (~1 h)
 r = simulate_controller('ctc', 'waypoints');   % one run; see the returned struct
 ```
 
@@ -169,6 +179,9 @@ source install/setup.bash
 ros2 launch eduarm_description display.launch.py      # RViz + joint sliders
 ros2 launch eduarm_bringup sim.launch.py              # Gazebo + ros2_control (+ RViz); gui:=false headless
 ros2 run eduarm_bringup demo_trajectory.py            # in a 2nd terminal: arm moves through 5 poses
+
+ros2 launch eduarm_bringup hanoi.launch.py            # Gazebo with the table and the 3 blocks
+ros2 run eduarm_bringup hanoi_task.py                 # in a 2nd terminal: solves the tower (~2 min)
 ```
 
 The URDF is generated, never edited by hand: in MATLAB run `export_urdf` then `verify_urdf` (must print
@@ -179,15 +192,26 @@ In Gazebo the joints take position commands from `joint_trajectory_controller` a
 step). Holding the demo's "ready" pose, Gazebo's joint torques equal MATLAB's `gravload` within 0.1 %
 (J2 −51.86 N·m, J3 −26.19 N·m), so the URDF's masses reach the physics engine correctly. In WSL the
 simulation runs at about 0.6-0.7× real time. If a `ros2 topic/control ...` command hangs, run
-`ros2 daemon stop` and retry.
+`ros2 daemon stop` and retry. If nodes can't see each other at all (the spawner waits forever for
+`robot_description`, or `hanoi_task.py` says `arm_controller is not running`), Fast DDS discovery is
+failing in WSL: `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` in every terminal fixes it (Cyclone DDS
+comes with `ros-jazzy-desktop`).
+
+**Tower of Hanoi in Gazebo.** The arm has a gripper here too: a palm and two fingers driven by a
+`gripper_controller` (`eduarm.gripper.xacro`). Gazebo's physics can't hold a block by finger friction
+reliably at 1 ms steps, so the fingers close on the block and then a fixed joint is attached between
+the flange and the block (Gazebo's `DetachableJoint`), and detached when the fingers open. That is the
+same idea as the spring-damper grip in MATLAB. `hanoi_task.py` replays the joint path MATLAB planned
+(`export_ros_task` writes it to `config/hanoi_task.json`), and at the end reads where the blocks really
+are and checks they stand on C within 5 mm. Verified: SOLVED, blocks within 1.4 mm of their place.
 
 ### Web simulator (browser)
 
 An interactive 3D view of the arm for teaching: joint sliders, drag the tool to solve the IK, all 8
 arm configurations of a pose, joint vs straight-line trajectories, singularities and the workspace.
-Its Tasks panel runs pick-and-place and painting in closed loop with the PID or the computed-torque
-controller, a JavaScript port of the MATLAB model that gives the same results, and plays them back
-with the gripper, cube and paint.
+Its Tasks panel runs pick-and-place, painting and the Tower of Hanoi in closed loop with the PID or
+the computed-torque controller, a JavaScript port of the MATLAB model that gives the same results, and
+plays them back with the gripper, cube, blocks and paint.
 
 **Live version: <https://sami0-2.github.io/6dof-educational-robot/>** (GitHub Pages, published by `.github/workflows/pages.yml` on every push
 that changes the page). It needs a WebGL browser; nothing is installed.
@@ -208,7 +232,8 @@ and must print PASS.
 
 Double-click `demo.cmd` in the repository root. It opens a menu that starts each part of the demo in
 order: the SolidWorks assembly, MATLAB with `presentation_demo.m` open (run its sections one at a time with
-Ctrl+Enter), the result plots, RViz, Gazebo and its demo motion, and the backup videos. Choose **0** once,
+Ctrl+Enter), the result plots, RViz, Gazebo and its demo motion, the Tower of Hanoi in Gazebo (H, then
+T), and the backup videos. Choose **0** once,
 a few minutes before the talk: it stops leftover simulations, resets the ROS 2 daemon and builds the
 workspace. The long controller and task simulations (10-40 min) are not run live; their saved plots and
 the videos stand in for them.
@@ -221,16 +246,19 @@ Backup videos (`05_Media/videos/`, in case a live step fails):
 | `simscape_circle_down.mp4` | `record_videos('circle_down')` | Tool pointing down, base turns 360° (`circle_down`) |
 | `simscape_pick_place.mp4` | `record_videos('pick_place')` | Pick-and-place, computed torque, closed loop |
 | `simscape_paint.mp4` | `record_videos('paint')` | Spray painting the canvas, closed loop |
+| `simscape_hanoi.mp4` | `record_videos('hanoi')` | Tower of Hanoi, computed torque, closed loop |
 | `gazebo_demo.mp4` | `ros2 run eduarm_bringup record_gazebo_video.sh` (WSL) | `demo_trajectory.py` in Gazebo |
+| `gazebo_hanoi.mp4` | `ros2 run eduarm_bringup record_gazebo_video.sh "" hanoi` (WSL) | `hanoi_task.py` in Gazebo |
 | `web_pick_place_ctc.mp4` | web simulator, `js/recorder.js` | Pick-and-place, computed torque, real time, with the tool-error chart |
 | `web_paint_ctc.mp4` | web simulator, `js/recorder.js` | Spray painting, computed torque (2× speed): an even coat |
 | `web_paint_pid.mp4` | web simulator, `js/recorder.js` | Spray painting, PID (3× speed): the tool lags up to 42 mm, the coat is patchy |
 
 `record_videos` renders the CAD meshes with MATLAB graphics (Mechanics Explorer's own recorder,
 `smwritevideo`, needs its window open and cannot set the camera from code). The task videos replay a
-`simulate_controller` run (pick-and-place ~3 min, painting ~15 min); `record_videos(names, true)`
-re-renders from the last run without simulating again. The Gazebo video comes from a fixed camera in
-`worlds/eduarm_record.sdf` and runs headless (about 2 min). The `web_*` videos are rendered frame by
+`simulate_controller` run (pick-and-place ~3 min, painting ~15 min, Hanoi ~30 min);
+`record_videos(names, true)` re-renders from the last run without simulating again (`run_hanoi` leaves its
+computed-torque run there too). The Gazebo videos come from a fixed camera in
+`worlds/eduarm_record.sdf` / `eduarm_hanoi.sdf` and run headless (about 2 and 6 min). The `web_*` videos are rendered frame by
 frame from the browser simulator (see "Recording videos" in `03_Software/web_sim/README.md`).
 
 ### Re-exporting from SolidWorks
@@ -271,6 +299,7 @@ gearbox + magnetic encoder.
 - [ ] Re-run sizing and comparison with real materials and the chosen motors' datasheets
 - [x] Robustness: wrong link masses (±20 %) and unknown payload (`robustness_test`)
 - [x] Tasks: pick-and-place and spray painting with a simulated gripper (`run_tasks`)
+- [x] Tower of Hanoi: 3 blocks, 7 moves, stacking contact (`run_hanoi`; also in Gazebo and the web simulator)
 - [ ] Gearbox backlash and elasticity; wrong friction / centre-of-mass in the controller model
 
 **ROS 2 Jazzy**
@@ -278,17 +307,18 @@ gearbox + magnetic encoder.
       STEP files (`export_urdf`, `verify_urdf`)
 - [x] RViz visualisation (`robot_state_publisher`, `joint_state_publisher_gui`)
 - [x] `ros2_control` + Gazebo Harmonic (`gz_ros2_control`, `joint_trajectory_controller`, `eduarm_bringup`)
-- [ ] Effort-controlled joints with the thesis controller (PID + gravity compensation, computed torque)
+- [ ] Effort-controlled joints with the MATLAB controllers (PID + gravity compensation, computed torque)
       as a ros2_control controller, compared with the MATLAB results
 - [ ] MoveIt 2 configuration (planning, collision checking)
 - [x] Cross-check: ROS 2 forward kinematics vs `robot_dh.m` (`verify_urdf`, and TF `tool0` matches `fkine`)
 
 **Electronics (`02_Electronics`, specification level)**
 - [ ] Motor, gearbox, driver and encoder selection per joint, with datasheets
-- [ ] Wiring/block diagram, power budget, BOM and cost (the proposal's budget section needs it)
+- [ ] Wiring/block diagram, power budget, BOM and cost (the report's cost section needs it)
 
 **Documentation / project**
-- [ ] Proposal text (`04_Docs` is still the template): problem, objectives, literature, method, timeline, budget, references
+- [ ] Project report (Word + PDF) and presentation slides (`04_Docs` is still the template): problem,
+      objectives, literature, method, results, conclusion, references
 - [x] Figures and backup videos in `05_Media`, one-click presentation demo (`demo.cmd`)
 - [ ] Deliverables in `06_Releases`
 - [x] Version control (git, with Git LFS for SolidWorks/STEP/Simulink/Word files)

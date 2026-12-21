@@ -5,9 +5,13 @@ function [u, qdHat, qMeas] = joint_controller(ref, qTrue, grip, C)
 %
 %   ref   : 18x1 reference [q_d; qd_d; qdd_d] (DH angles, rad)
 %   qTrue : 6x1 true joint angles from the plant (only the encoder sees them)
-%   grip  : gripper command 0 (open) .. 1 (closed). The controller's model
-%           blends from C.P (tool only) to C.Pobj (tool + held object) with
-%           it, as a real robot switches its payload data when it grips.
+%   grip  : load in the fingers, 0 (none) .. 1 (the 0.2 kg cube): the
+%           gripper command times the held object's mass / the cube's mass.
+%           The controller's model blends from C.P (tool only) to C.Pobj
+%           (tool + cube) with it, as a real robot switches its payload data
+%           when it grips. The torques are linear in the payload mass, so a
+%           lighter object (Tower of Hanoi blocks) is modelled exactly by a
+%           smaller blend (up to its centre being a little off the TCP).
 %   C     : control_params()
 %   u     : 6x1 motor torque command sent to the drivers (N*m, motor side)
 %   qdHat : 6x1 estimated joint velocity (rad/s)

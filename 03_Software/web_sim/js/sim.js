@@ -6,9 +6,10 @@
  * Plant (per joint, joint side):  G*eta*clamp(u, +/-Tpull(G*qd))  drives the
  * arm; rotor inertia Jr adds to M(q); friction is Simscape's Stribeck curve.
  *   (M(q) + Jr) qdd = tau_motor - h(q, qd) - friction(qd) + J_tcp' * wrench
- * The cube is a free rigid body: table penalty contact and, while the fingers
- * are closed, a spring-damper to the grasp pose (tool_object_forces.m), whose
- * reaction acts on the TCP.
+ * The loose objects (the cube, or the Tower of Hanoi blocks) are free rigid
+ * bodies: table and block-on-block penalty contact and, while the fingers are
+ * closed, a spring-damper from the held object to the grasp pose
+ * (tool_object_forces.m), whose reaction acts on the TCP.
  *
  * Integration: 0.1 ms steps (10 per controller period), semi-implicit Euler,
  * with the stiff friction slope treated implicitly. M(q) is refreshed every
@@ -24,28 +25,93 @@ const N = 6;
 const SUB = 10;      // integration steps per controller period
 const GRAV = 9.80665;
 
-/** tool_object_forces.m in the DH base frame (z up). Matrices row-major 3x3 arrays. */
-function toolObjectForces(wc, grip, RO, wO, pO, vO, RT, wT, pT, vT, out) {
-  const FO = out.FO, TO = out.TO, FT = out.FT, TT = out.TT;
-  FO.fill(0); TO.fill(0); FT.fill(0); TT.fill(0);
-  const pen = wc.tableZ - (pO[2] - wc.obj.size / 2);
-  if (pen > 0) {
-    const Fn = Math.max(wc.contact.k * pen - wc.contact.c * vO[2], 0);
-    FO[0] = -wc.contact.ct * vO[0]; FO[1] = -wc.contact.ct * vO[1]; FO[2] = Fn;
-    for (let i = 0; i < 3; i++) TO[i] = -wc.contact.cr * wO[i];
+/**
+ * tool_object_forces.m in the DH base frame (z up). Objects: O[i] = { p, v, w, R }
+ * (R row-major 3x3 arrays), ob[i] = { dims, graspOff }. out.F / out.T: 3 per object.
+ */
+function toolObjectForces(wc, ob, grip, held, O, RT, wT, pT, vT, out) {
+  const F = out.F, T = out.T, FT = out.FT, TT = out.TT;
+  F.fill(0); T.fill(0); FT.fill(0); TT.fill(0);
+  const n = O.length, c = wc.contact;
+  // table
+  for (let i = 0; i < n; i++) {
+    const { p, v, w } = O[i];
+    const pen = wc.tableZ - (p[2] - ob[i].dims[2] / 2);
+    if (pen > 0) {
+      const Fn = Math.max(c.k * pen - c.c * v[2], 0);
+      F[i * 3] = -c.ct * v[0]; F[i * 3 + 1] = -c.ct * v[1]; F[i * 3 + 2] = Fn;
+      for (let r = 0; r < 3; r++) T[i * 3 + r] = -c.cr * w[r];
+    }
   }
-  if (grip > 0) {
-    // Rdes = RT * diag(1, -1, -1): cube upright under the tool-down gripper
+  // object on object
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const [a, b] = O[i].p[2] >= O[j].p[2] ? [i, j] : [j, i];   // a above b
+      const pa = O[a].p, pb = O[b].p, da = ob[a].dims, db = ob[b].dims;
+      const overlap = Math.abs(pa[0] - pb[0]) < (da[0] + db[0]) / 2 && Math.abs(pa[1] - pb[1]) < (da[1] + db[1]) / 2;
+      const pen = (pb[2] + db[2] / 2) - (pa[2] - da[2] / 2);
+      if (overlap && pen > 0 && pen < Math.min(da[2], db[2]) / 2) {
+        const vr = [0, 1, 2].map((r) => O[a].v[r] - O[b].v[r]);
+        const Fn = Math.max(c.k * pen - c.c * vr[2], 0);
+        const Fab = [-c.ct * vr[0], -c.ct * vr[1], Fn];
+        for (let r = 0; r < 3; r++) {
+          const Tab = -c.cr * (O[a].w[r] - O[b].w[r]);
+          F[a * 3 + r] += Fab[r]; T[a * 3 + r] += Tab;
+          F[b * 3 + r] -= Fab[r]; T[b * 3 + r] -= Tab;
+        }
+      }
+    }
+  }
+  // gripper hold on the held object
+  const k = Math.round(held) - 1;
+  if (grip > 0 && k >= 0 && k < n) {
+    const { p: pO, v: vO, w: wO, R: RO } = O[k];
+    const off = ob[k].graspOff;
+    const dG = [RT[0][2] * off, RT[1][2] * off, RT[2][2] * off];
+    const pG = [pT[0] + dG[0], pT[1] + dG[1], pT[2] + dG[2]];
+    const vG = [vT[0] + wT[1] * dG[2] - wT[2] * dG[1], vT[1] + wT[2] * dG[0] - wT[0] * dG[2], vT[2] + wT[0] * dG[1] - wT[1] * dG[0]];
+    // Rdes = RT * diag(1, -1, -1): object upright under the tool-down gripper
     const Rd = [0, 1, 2].map((r) => [RT[r][0], -RT[r][1], -RT[r][2]]);
-    const Re = [0, 1, 2].map((r) => [0, 1, 2].map((c) => Rd[r][0] * RO[c][0] + Rd[r][1] * RO[c][1] + Rd[r][2] * RO[c][2]));
+    const Re = [0, 1, 2].map((r) => [0, 1, 2].map((cc) => Rd[r][0] * RO[cc][0] + Rd[r][1] * RO[cc][1] + Rd[r][2] * RO[cc][2]));
     const eR = [0.5 * (Re[2][1] - Re[1][2]), 0.5 * (Re[0][2] - Re[2][0]), 0.5 * (Re[1][0] - Re[0][1])];
     const g = wc.grip;
-    const Fg = [0, 1, 2].map((i) => grip * (g.k * (pT[i] - pO[i]) - g.c * (vO[i] - vT[i])));
+    const Fg = [0, 1, 2].map((i) => grip * (g.k * (pG[i] - pO[i]) - g.c * (vO[i] - vG[i])));
     const Tg = [0, 1, 2].map((i) => grip * (g.kr * eR[i] - g.cr * (wO[i] - wT[i])));
     const d = [pO[0] - pT[0], pO[1] - pT[1], pO[2] - pT[2]];
     const dxF = [d[1] * Fg[2] - d[2] * Fg[1], d[2] * Fg[0] - d[0] * Fg[2], d[0] * Fg[1] - d[1] * Fg[0]];
-    for (let i = 0; i < 3; i++) { FO[i] += Fg[i]; TO[i] += Tg[i]; FT[i] = -Fg[i]; TT[i] = -Tg[i] - dxF[i]; }
+    for (let i = 0; i < 3; i++) { F[k * 3 + i] += Fg[i]; T[k * 3 + i] += Tg[i]; FT[i] = -Fg[i]; TT[i] = -Tg[i] - dxF[i]; }
   }
+}
+
+/** The loose objects of a run: ref.objects (task_hanoi), or the cube at the pick spot. */
+export function runObjects(wc, ref) {
+  if (ref.objects) return ref.objects;
+  const s = wc.obj.size;
+  return [{ dims: [s, s, s], mass: wc.obj.mass, color: [0.85, 0.2, 0.15], graspOff: 0,
+    p0: [...wc.obj.pickXY, wc.tableZ + s / 2], yaw0: wc.obj.pickYaw }];
+}
+
+/**
+ * simulate_controller.m settled(): start heights from the touching positions,
+ * each contact spring compressed by the weight it carries.
+ */
+function settledZ(wc, ob) {
+  const n = ob.length, below = new Array(n).fill(-1), carried = ob.map((o) => o.mass);
+  for (let i = 0; i < n; i++) {
+    let best = -Infinity;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const pi = ob[i].p0, pj = ob[j].p0;
+      const over = [0, 1].every((r) => Math.abs(pi[r] - pj[r]) < (ob[i].dims[r] + ob[j].dims[r]) / 2);
+      if (over && pj[2] < pi[2] && pj[2] > best) { best = pj[2]; below[i] = j; }
+    }
+  }
+  for (let i = 0; i < n; i++) for (let j = below[i]; j >= 0; j = below[j]) carried[j] += ob[i].mass;
+  return ob.map((o, i) => {
+    let z = o.p0[2];
+    for (let j = i; j >= 0; j = below[j]) z -= (carried[j] * GRAV) / wc.contact.k;
+    return z;
+  });
 }
 
 /** Rotation matrix of the rotation vector a (Rodrigues), 3x3 arrays. */
@@ -82,23 +148,29 @@ export function simulate(D, ref, opts = {}, onProgress = null) {
 
   // state
   const q = Float64Array.from(ref.q.subarray(0, 6)), qd = new Float64Array(N);
-  const zCube = wc.tableZ + wc.obj.size / 2 - (wc.obj.mass * GRAV) / wc.contact.k;
-  const pO = [...wc.obj.pickXY, zCube], vO = [0, 0, 0], wO = [0, 0, 0];
-  const cy = Math.cos(wc.obj.pickYaw), sy = Math.sin(wc.obj.pickYaw);
-  let RO = [[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]];
-  const Icube = (wc.obj.mass * wc.obj.size * wc.obj.size) / 6;
+  const ob = runObjects(wc, ref), nO = ob.length;
+  const z0 = settledZ(wc, ob);
+  const O = ob.map((o, i) => {
+    const cy = Math.cos(o.yaw0), sy = Math.sin(o.yaw0), [a, b, c] = o.dims, m = o.mass;
+    // principal inertias of the box (the cube: m s^2 / 6, as before)
+    const I = a === b && b === c ? [m * a * a / 6, m * a * a / 6, m * a * a / 6]
+      : [(m / 12) * (b * b + c * c), (m / 12) * (a * a + c * c), (m / 12) * (a * a + b * b)];
+    return { p: [o.p0[0], o.p0[1], z0[i]], v: [0, 0, 0], w: [0, 0, 0], R: [[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]], I };
+  });
+  const held = ref.held || null;
   const uPrev = new Float64Array(N);          // one-sample computation delay, starts at 0
   const M = new Float64Array(N * N), A = new Float64Array(N * N), rhs = new Float64Array(N);
   const h = new Float64Array(N), dF = new Float64Array(N), tauExt = new Float64Array(N), ua = new Float64Array(N);
   const zero = new Float64Array(N);
-  const forces = { FO: new Float64Array(3), TO: new Float64Array(3), FT: new Float64Array(3), TT: new Float64Array(3) };
+  const forces = { F: new Float64Array(3 * nO), T: new Float64Array(3 * nO), FT: new Float64Array(3), TT: new Float64Array(3) };
   const qlim = K.QLIM;
 
   // logs at the controller rate
   const L = {
     n: nT, Ts, t: new Float64Array(nT), q: new Float64Array(nT * 6), u: new Float64Array(nT * 6),
     ua: new Float64Array(nT * 6), eTool: new Float64Array(nT), tcp: new Float32Array(nT * 3),
-    cubeP: new Float32Array(nT * 3), cubeR: new Float32Array(nT * 9), grip: new Float32Array(nT),
+    nObj: nO, objP: new Float32Array(nT * 3 * nO), objR: new Float32Array(nT * 9 * nO),
+    grip: new Float32Array(nT), held: new Float32Array(nT),
   };
   const refAt = (k) => Math.min(k, ref.n - 1);
   const refK = { q: null, qd: null, qdd: null };
@@ -110,9 +182,12 @@ export function simulate(D, ref, opts = {}, onProgress = null) {
     refK.qd = ref.qd.subarray(ri * 6, ri * 6 + 6);
     refK.qdd = ref.qdd.subarray(ri * 6, ri * 6 + 6);
     const grip = ref.grip[ri];
+    const hk = held ? held[ri] : 1, hi = Math.round(hk) - 1;
+    // the controller's payload model: held mass / the cube's mass (joint_controller)
+    const load = hi >= 0 && hi < nO ? (grip * ob[hi].mass) / wc.obj.mass : 0;
 
     // controller (its output is applied in the NEXT period)
-    const uNew = Float64Array.from(ctl.step(refK, q, grip));
+    const uNew = Float64Array.from(ctl.step(refK, q, load));
 
     // log the state at t_k
     L.t[k] = k * Ts;
@@ -122,9 +197,12 @@ export function simulate(D, ref, opts = {}, onProgress = null) {
     L.eTool[k] = Math.hypot(ps[0] - pr[0], ps[1] - pr[1], ps[2] - pr[2]);
     const T6 = K.fkine(q);
     for (let r = 0; r < 3; r++) L.tcp[k * 3 + r] = T6[r][3] + T6[r][2] * wc.tool.tcp;
-    L.cubeP.set(pO, k * 3);
-    L.cubeR.set(RO.flat(), k * 9);
+    for (let i = 0; i < nO; i++) {
+      L.objP.set(O[i].p, (k * nO + i) * 3);
+      L.objR.set(O[i].R.flat(), (k * nO + i) * 9);
+    }
     L.grip[k] = grip;
+    L.held[k] = hk;
 
     // plant over one controller period
     massMatrix(q, Pp, M);
@@ -154,7 +232,7 @@ export function simulate(D, ref, opts = {}, onProgress = null) {
           Ts6[i]._jv = jv; Ts6[i]._z = z;
         }
       }
-      toolObjectForces(wc, grip, RO, wO, pO, vO, RT, wT, pT, vT, forces);
+      toolObjectForces(wc, ob, grip, hk, O, RT, wT, pT, vT, forces);
       if (grip > 0) {
         for (let i = 0; i < N; i++) {
           const { _jv: jv, _z: z } = Ts6[i];
@@ -180,13 +258,24 @@ export function simulate(D, ref, opts = {}, onProgress = null) {
         if (q[j] > qlim[j][1]) { q[j] = qlim[j][1]; if (qd[j] > 0) qd[j] = 0; }
       }
 
-      // cube: free rigid body
-      for (let i = 0; i < 3; i++) {
-        vO[i] += dt * (forces.FO[i] / wc.obj.mass - (i === 2 ? GRAV : 0));
-        pO[i] += dt * vO[i];
-        wO[i] += (dt * forces.TO[i]) / Icube;
+      // objects: free rigid bodies (w' = R I^-1 R' T; gyroscopic term neglected)
+      for (let b = 0; b < nO; b++) {
+        const o = O[b], m = ob[b].mass, R = o.R;
+        const Tb = [0, 1, 2].map((r) => forces.T[b * 3 + r]);
+        const iso = o.I[0] === o.I[1] && o.I[1] === o.I[2];
+        let dw;
+        if (iso) dw = Tb.map((x) => x / o.I[0]);
+        else {
+          const tl = [0, 1, 2].map((c) => (R[0][c] * Tb[0] + R[1][c] * Tb[1] + R[2][c] * Tb[2]) / o.I[c]);
+          dw = [0, 1, 2].map((r) => R[r][0] * tl[0] + R[r][1] * tl[1] + R[r][2] * tl[2]);
+        }
+        for (let i = 0; i < 3; i++) {
+          o.v[i] += dt * (forces.F[b * 3 + i] / m - (i === 2 ? GRAV : 0));
+          o.p[i] += dt * o.v[i];
+          o.w[i] += dt * dw[i];
+        }
+        o.R = mul3(expRot([o.w[0] * dt, o.w[1] * dt, o.w[2] * dt]), R);
       }
-      RO = mul3(expRot([wO[0] * dt, wO[1] * dt, wO[2] * dt]), RO);
     }
     uPrev.set(uNew);
 
@@ -219,16 +308,36 @@ function metrics(D, ref, L, C) {
 
   if (ref.name === 'pick_place') {
     const zG = wc.tableZ + wc.obj.size / 2, e = (n - 1) * 3;
-    m.cubePlaceErrMm = 1000 * Math.hypot(L.cubeP[e] - wc.obj.placeXY[0], L.cubeP[e + 1] - wc.obj.placeXY[1], L.cubeP[e + 2] - zG);
+    m.cubePlaceErrMm = 1000 * Math.hypot(L.objP[e] - wc.obj.placeXY[0], L.objP[e + 1] - wc.obj.placeXY[1], L.objP[e + 2] - zG);
     const r = (n - 1) * 9;
-    const yaw = Math.atan2(L.cubeR[r + 3], L.cubeR[r]);
+    const yaw = Math.atan2(L.objR[r + 3], L.objR[r]);
     m.cubeYawErrDeg = Math.abs(yaw - wc.obj.placeYaw) * 180 / Math.PI;
     let slip = 0;
     for (let k = 0; k < n; k++) {
       if (L.grip[k] <= 0.99) continue;
-      slip = Math.max(slip, Math.hypot(L.cubeP[k * 3] - L.tcp[k * 3], L.cubeP[k * 3 + 1] - L.tcp[k * 3 + 1], L.cubeP[k * 3 + 2] - L.tcp[k * 3 + 2]));
+      slip = Math.max(slip, Math.hypot(L.objP[k * 3] - L.tcp[k * 3], L.objP[k * 3 + 1] - L.tcp[k * 3 + 1], L.objP[k * 3 + 2] - L.tcp[k * 3 + 2]));
     }
     m.cubeSlipMm = 1000 * slip;
+  }
+  if (ref.name === 'hanoi') {
+    // run_hanoi.m hanoi_metrics: final block positions vs the tower on C, slip in the fingers
+    const ob = ref.objects, nO = ob.length;
+    m.blockPlaceErrMm = ob.map((o, i) => {
+      const e = ((n - 1) * nO + i) * 3;
+      return 1000 * Math.hypot(L.objP[e] - o.goal[0], L.objP[e + 1] - o.goal[1], L.objP[e + 2] - o.goal[2]);
+    });
+    m.blockSlipMm = ob.map((o, i) => {
+      let s = 0;
+      for (let k = 0; k < n; k++) {
+        if (L.grip[k] <= 0.99 || Math.round(L.held[k]) !== i + 1) continue;
+        const e = (k * nO + i) * 3;
+        s = Math.max(s, Math.hypot(L.objP[e] - L.tcp[k * 3], L.objP[e + 1] - L.tcp[k * 3 + 1], L.objP[e + 2] - (L.tcp[k * 3 + 2] - o.graspOff)));
+      }
+      return 1000 * s;
+    });
+    m.blocksPlaceErrMm = Math.max(...m.blockPlaceErrMm);
+    m.blocksSlipMm = Math.max(...m.blockSlipMm);
+    m.towerSolved = m.blockPlaceErrMm.every((e) => e < 5);
   }
   if (ref.name === 'paint') {
     const hits = sprayHits(wc, n, L.Ts, (k) => L.q.subarray(k * 6, k * 6 + 6), (k) => ref.spray[Math.min(k, ref.n - 1)]);

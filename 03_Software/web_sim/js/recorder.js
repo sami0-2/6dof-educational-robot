@@ -18,7 +18,7 @@ export const progress = { name: '', done: 0, total: 0 };
 
 /**
  * @param name   output folder / video name
- * @param task   'pick_place' | 'paint'
+ * @param task   'pick_place' | 'paint' | 'hanoi'
  * @param runIdx row of the run in the results table (0 = oldest)
  * @param speed  playback speed (simulated s per video s)
  * @param title  caption title
@@ -68,6 +68,9 @@ export async function recordRun(name, task, runIdx, speed, title, cam = CAMERA, 
       if (task === 'pick_place') {                                   // DH (x, y, z) -> world (x, z, -y)
         label([wc.obj.pickXY[0], wc.tableZ, -wc.obj.pickXY[1]], 'A');
         label([wc.obj.placeXY[0], wc.tableZ, -wc.obj.placeXY[1]], 'B');
+      }
+      if (task === 'hanoi') {
+        wc.hanoi.pegXY.forEach((xy, i) => label([xy[0], wc.tableZ, -xy[1]], 'ABC'[i]));
       }
       // caption, top left
       const k = Math.min(L.n - 1, Math.round(times[i] / L.Ts));

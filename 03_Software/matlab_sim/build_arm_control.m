@@ -1,8 +1,14 @@
+function build_arm_control(nObj)
 %BUILD_ARM_CONTROL  Generate arm_control.slx: the torque-driven arm in closed loop.
 %
+%   build_arm_control        arm_control.slx, one loose object (the cube)
+%   build_arm_control(nObj)  arm_control_<nObj>obj.slx, nObj loose objects
+%                            (3: the Tower of Hanoi blocks)
+%
 %   Starts from Assem1.slx (the CAD export, left unchanged on disk) and
-%   saves the result as arm_control.slx. Re-run this script after any
-%   re-export of Assem1.slx; never edit arm_control.slx by hand.
+%   saves the result as arm_control.slx (or arm_control_<n>obj.slx).
+%   simulate_controller calls it whenever a model is missing or older than
+%   its sources; never edit the generated models by hand.
 %
 %   Signal flow (one 1 kHz controller, six actuators, Simscape arm):
 %
@@ -28,11 +34,12 @@
 %
 %   Tool and work cell (section 2c, sizes from workcell.m): a two-finger
 %   gripper with an airbrush on the flange (fingers driven by the Events
-%   signal), a free 50 mm cube on a table, the table and a canvas (visual).
-%   Tool_object_forces (tool_object_forces.m) applies the table contact and,
-%   while the gripper is closed, the hold between cube and fingers. The
-%   gripper command also goes to the Controller, which then includes the
-%   cube in its model.
+%   signal), nObj free boxes (the 50 mm cube, or the Hanoi blocks) on a
+%   table, the table and a canvas (visual). Tool_object_forces
+%   (tool_object_forces.m) applies the table and stacking contact and, while
+%   the gripper is closed, the hold between the held object and the fingers.
+%   The Controller gets the held object's weight fraction (Events), and
+%   includes that much of the object in its model.
 %
 %   Workspace variables the model reads when it runs (set by simulate_controller):
 %     ctrl       control_params() without text fields
@@ -44,19 +51,22 @@
 %                (cfg.qlim from robot_dh, shifted by cfg.qSimHome)
 %     payload_mass point mass on the flange, kg (robustness tests; ~0 = none)
 %     payload_pos  1x3 its position in J6's follower frame, m
-%     wc         workcell() (tool, cube, contact and gripper data)
+%     wc         workcell() (tool, contact and gripper data)
+%     ob         the objects: dims (nObj x 3, m), mass (nObj x 1, kg),
+%                color (nObj x 3), graspOff (nObj x 1, m)
 %     tool_R, tool_p  tool frame {6} in J6's follower frame (3x3, 1x3 m)
-%     obj_R0, obj_p0  cube start pose in World (3x3, 1x3 m)
-%     events_ts  timeseries of [gripper command 0..1, finger position m]
+%     obj_R0, obj_p0  object start poses in World (3x3xnObj, nObj x 3 m)
+%     events_ts  timeseries of [gripper command 0..1, finger position m,
+%                held object 1..nObj, model load 0..1 (held mass / cube mass)]
 %
 %   Run from this folder:  build_arm_control
 %
 %   See also SIMULATE_CONTROLLER, JOINT_CONTROLLER, ACTUATOR_PARAMS.
 
-clear; clc;
+if nargin < 1, nObj = 1; end
 [~, cfg] = robot_dh();
 src = 'Assem1';
-mdl = 'arm_control';
+mdl = model_name(nObj);
 
 if bdIsLoaded(mdl), close_system(mdl, 0); end
 if bdIsLoaded(src), close_system(src, 0); end
@@ -169,24 +179,26 @@ add_line(mdl, get_param(sens{1}, 'PortHandles').RConn(1), get_param(pyOff, 'Port
 phM = get_param(pyMass, 'PortHandles');               % Inertia has one frame port
 add_line(mdl, get_param(pyOff, 'PortHandles').RConn(1), [phM.LConn phM.RConn]);
 
-%% 2c. Tool (two-finger gripper + airbrush), cube, table and canvas
-% All sizes and masses come from the workspace struct wc (= workcell()), the
-% poses from tool_R/tool_p (tool frame in J6's follower frame) and
-% obj_R0/obj_p0 (cube start pose in World), all set by simulate_controller.
+%% 2c. Tool (two-finger gripper + airbrush), objects, table and canvas
+% All sizes and masses come from the workspace structs wc (= workcell()) and
+% ob (the objects), the poses from tool_R/tool_p (tool frame in J6's
+% follower frame) and obj_R0/obj_p0 (object start poses in World), all set
+% by simulate_controller.
 %
 %   J6 follower --Tool_mount--> tool frame {6} (flange face, z out)
 %       +-- palm (Brick, wc.tool.palmMass)
 %       +-- palm face --> 2 x [Prismatic Joint, motion input] --> finger (Brick)
 %       +-- TCP (grasp centre) <- TCP_force (gripper reaction), TCP_sensor
-%   World --Cube_start--> 6-DOF Joint --> Cube (Brick, free body)
-%                                          <- Cube_force (table + gripper), Cube_sensor
+%   World --Obj<k>_start--> 6-DOF Joint --> Obj<k> (Brick, free body), k = 1..nObj
+%                                            <- Obj<k>_force (contact + gripper), Obj<k>_sensor
 %   Table and canvas: visual only, fixed to World.
 %
 % The fingers move kinematically (position from the Events signal). The
 % gripping itself is a force law in the MATLAB Function block
-% 'Tool_object_forces': table contact (penalty spring) and, while the
-% gripper is closed, a stiff spring-damper pulling the cube to the grasp
-% pose, with the equal and opposite wrench on the TCP.
+% 'Tool_object_forces': table and object-on-object contact (penalty
+% springs) and, while the gripper is closed, a stiff spring-damper pulling
+% the held object to the grasp pose, with the equal and opposite wrench on
+% the TCP.
 sensPH = get_param(sens{1}, 'PortHandles');
 fJ6   = sensPH.RConn(1);                 % J6 follower frame (sensor follower)
 world = sensPH.LConn(1);                 % World frame (sensor base)
@@ -234,13 +246,19 @@ end
 tcp = rigid('TCP', '[0 0 wc.tool.tcp]');
 add_line(mdl, PH(mount).RConn(1), PH(tcp).LConn(1));
 
-% Cube: free body on a 6-DOF joint, starting at obj_p0 / obj_R0
-cs = rigid('Cube_start', 'obj_p0', 'RotationMethod', 'RotationMatrix', 'RotationMatrix', 'obj_R0');
-j6 = add_block([SM 'Joints/6-DOF Joint'], [mdl '/Cube_free']);
-cube = brick('Cube', 'wc.obj.size*[1 1 1]', 'wc.obj.mass', '[0.85 0.2 0.15]');
-add_line(mdl, world, PH(cs).LConn(1));
-add_line(mdl, PH(cs).RConn(1), PH(j6).LConn(1));
-add_line(mdl, PH(j6).RConn(1), PH(cube).RConn(1));
+% Objects: free bodies on 6-DOF joints, starting at obj_p0 / obj_R0
+objFrame = zeros(1, nObj);
+for k = 1:nObj
+    cs = rigid(sprintf('Obj%d_start', k), sprintf('obj_p0(%d,:)', k), 'RotationMethod', 'RotationMatrix', ...
+               'RotationMatrix', sprintf('obj_R0(:,:,%d)', k));
+    j6 = add_block([SM 'Joints/6-DOF Joint'], [mdl sprintf('/Obj%d_free', k)]);
+    body = brick(sprintf('Obj%d', k), sprintf('ob.dims(%d,:)', k), sprintf('ob.mass(%d)', k), ...
+                 sprintf('ob.color(%d,:)', k));
+    add_line(mdl, world, PH(cs).LConn(1));
+    add_line(mdl, PH(cs).RConn(1), PH(j6).LConn(1));
+    add_line(mdl, PH(j6).RConn(1), PH(body).RConn(1));
+    objFrame(k) = PH(j6).RConn(1);
+end
 
 % Table and canvas (visual; World is Y-up: DH (x, y, z) = World (x, -z, y))
 tb = rigid('Table_pos', '[0.6 wc.tableZ-0.01 0]');
@@ -250,15 +268,17 @@ cvs = brick('Canvas', '[wc.canvas.size(1) 0.002 wc.canvas.size(2)]', '0.1', '[0.
 add_line(mdl, world, PH(tb).LConn(1));   add_line(mdl, PH(tb).RConn(1), PH(tbs).RConn(1));
 add_line(mdl, world, PH(cv).LConn(1));   add_line(mdl, PH(cv).RConn(1), PH(cvs).RConn(1));
 
-% Sensors (World frame): rotation matrix, angular velocity, position, velocity
-sensFrames = {'Cube', PH(j6).RConn(1); 'TCP', PH(tcp).RConn(1)};
-for s = 1:2
-    nmS = sensFrames{s,1};
+% Sensors (World frame): rotation matrix, angular velocity, position,
+% velocity; and the external force/torque input, for each object and the TCP.
+names = [arrayfun(@(k) sprintf('Obj%d', k), 1:nObj, 'UniformOutput', false), {'TCP'}];
+frames = [objFrame PH(tcp).RConn(1)];
+units = {'1', 'rad/s', 'm', 'm/s'};  sig = {'R', 'w', 'p', 'v'};
+for s = 1:numel(names)
+    nmS = names{s};
     ts = add_block([SM 'Frames and Transforms/Transform Sensor'], [mdl '/' nmS '_sensor'], ...
                    'SenseR', 'on', 'SenseOmega', 'on', 'SenseXYZ', 'on', 'SenseXYZDot', 'on');
     add_line(mdl, world, PH(ts).LConn(1));
-    add_line(mdl, sensFrames{s,2}, PH(ts).RConn(1));
-    units = {'1', 'rad/s', 'm', 'm/s'};  sig = {'R', 'w', 'p', 'v'};
+    add_line(mdl, frames(s), PH(ts).RConn(1));
     for k = 1:4
         cvb = add_block('nesl_utility/PS-Simulink Converter', [mdl '/' nmS '_' sig{k}], 'Unit', units{k});
         add_line(mdl, PH(ts).RConn(k+1), PH(cvb).LConn(1));
@@ -266,11 +286,35 @@ for s = 1:2
     ef = add_block([SM 'Forces and Torques/External Force and Torque'], [mdl '/' nmS '_force'], ...
                    'EnableForce', 'on', 'ForceResolutionFrame', 'World', ...
                    'EnableTorque', 'on', 'TorqueResolutionFrame', 'World');
-    add_line(mdl, sensFrames{s,2}, PH(ef).RConn(1));
+    add_line(mdl, frames(s), PH(ef).RConn(1));
     fin = add_block('nesl_utility/Simulink-PS Converter', [mdl '/' nmS '_F_in'], 'Unit', 'N');
     tin = add_block('nesl_utility/Simulink-PS Converter', [mdl '/' nmS '_T_in'], 'Unit', 'N*m');
     add_line(mdl, PH(fin).RConn(1), PH(ef).LConn(1));
     add_line(mdl, PH(tin).RConn(1), PH(ef).LConn(2));
+end
+
+% Object signals as one vector each for the force law and the logs: with
+% one object the signals go straight through (3x3 R); with several, each
+% R becomes a 9x1 column (by columns) and the objects are stacked.
+for k = 1:4
+    sk = sig{k};
+    if nObj == 1
+        objSig.(sk) = ['Obj1_' sk '/1'];
+        continue
+    end
+    mx = add_block('simulink/Signal Routing/Mux', [mdl '/Obj_' sk], 'Inputs', num2str(nObj));
+    for i = 1:nObj
+        srcPort = sprintf('Obj%d_%s/1', i, sk);
+        if strcmp(sk, 'R')
+            rs = sprintf('Obj%d_R_col', i);
+            add_block('simulink/Math Operations/Reshape', [mdl '/' rs], ...
+                      'OutputDimensionality', 'Column vector (2-D)');
+            add_line(mdl, srcPort, [rs '/1'], 'autorouting', 'on');
+            srcPort = [rs '/1'];
+        end
+        add_line(mdl, srcPort, sprintf('Obj_%s/%d', sk, i), 'autorouting', 'on');
+    end
+    objSig.(sk) = [get_param(mx, 'Name') '/1'];
 end
 
 %% 3. Simulink side: reference, controller, delay, logging
@@ -296,28 +340,40 @@ add_matlab_function([mdl '/Controller'], ...
 add_block('simulink/Discrete/Delay', [mdl '/ComputeDelay'], 'DelayLength', '1', ...
           'InitialCondition', '0', 'SampleTime', 'ctrl.Ts');
 
-% Task events: [gripper command 0..1, finger position (m)]
+% Task events: [gripper command 0..1, finger position (m), held object,
+% model load (held object's mass / the cube's mass, times the gripper command)]
 add_block('simulink/Sources/From Workspace', [mdl '/Events'], 'VariableName', 'events_ts', ...
           'Interpolate', 'on', 'OutputAfterFinalValue', 'Holding final value');
-add_block('simulink/Signal Routing/Demux', [mdl '/DemuxEvents'], 'Outputs', '2');
+add_block('simulink/Signal Routing/Demux', [mdl '/DemuxEvents'], 'Outputs', '4');
 add_line(mdl, 'Events/1', 'DemuxEvents/1', 'autorouting', 'on');
-add_line(mdl, 'DemuxEvents/1', 'Controller/3', 'autorouting', 'on');
+add_line(mdl, 'DemuxEvents/4', 'Controller/3', 'autorouting', 'on');
 add_line(mdl, 'DemuxEvents/2', 'Finger_pos_in/1', 'autorouting', 'on');
 
-% Gripper / table force law (continuous, World frame)
+% Gripper / table / stacking force law (continuous, World frame)
 add_matlab_function([mdl '/Tool_object_forces'], ...
-    ['function [FO, TO, FT, TT] = Tool_object_forces(grip, RO, wO, pO, vO, RT, wT, pT, vT, wc)' newline ...
-     '%Forces on the cube (FO, TO) and on the TCP (FT, TT), World frame. See tool_object_forces.m.' newline ...
-     '[FO, TO, FT, TT] = tool_object_forces(grip, RO, wO, pO, vO, RT, wT, pT, vT, wc);' newline], ...
-    'wc', '-1');
-fIn = {'DemuxEvents/1', 'Cube_R/1', 'Cube_w/1', 'Cube_p/1', 'Cube_v/1', ...
+    ['function [FO, TO, FT, TT] = Tool_object_forces(grip, held, RO, wO, pO, vO, RT, wT, pT, vT, wc, ob)' newline ...
+     '%Forces on the objects (FO, TO) and on the TCP (FT, TT), World frame. See tool_object_forces.m.' newline ...
+     '[FO, TO, FT, TT] = tool_object_forces(grip, held, RO, wO, pO, vO, RT, wT, pT, vT, wc, ob);' newline], ...
+    {'wc', 'ob'}, '-1');
+fIn = {'DemuxEvents/1', 'DemuxEvents/3', objSig.R, objSig.w, objSig.p, objSig.v, ...
        'TCP_R/1', 'TCP_w/1', 'TCP_p/1', 'TCP_v/1'};
 for k = 1:numel(fIn)
     add_line(mdl, fIn{k}, sprintf('Tool_object_forces/%d', k), 'autorouting', 'on');
 end
-fOut = {'Cube_F_in/1', 'Cube_T_in/1', 'TCP_F_in/1', 'TCP_T_in/1'};
-for k = 1:4
-    add_line(mdl, sprintf('Tool_object_forces/%d', k), fOut{k}, 'autorouting', 'on');
+add_line(mdl, 'Tool_object_forces/3', 'TCP_F_in/1', 'autorouting', 'on');
+add_line(mdl, 'Tool_object_forces/4', 'TCP_T_in/1', 'autorouting', 'on');
+for k = 1:2                              % object forces / torques, 3 per object
+    dst = {'F', 'T'};
+    if nObj == 1
+        add_line(mdl, sprintf('Tool_object_forces/%d', k), ['Obj1_' dst{k} '_in/1'], 'autorouting', 'on');
+        continue
+    end
+    dm = ['Demux_obj_' dst{k}];
+    add_block('simulink/Signal Routing/Demux', [mdl '/' dm], 'Outputs', mat2str(3*ones(1, nObj)));
+    add_line(mdl, sprintf('Tool_object_forces/%d', k), [dm '/1'], 'autorouting', 'on');
+    for i = 1:nObj
+        add_line(mdl, sprintf('%s/%d', dm, i), sprintf('Obj%d_%s_in/1', i, dst{k}), 'autorouting', 'on');
+    end
 end
 
 add_line(mdl, 'Reference/1', 'Controller/1', 'autorouting', 'on');
@@ -327,7 +383,7 @@ add_line(mdl, 'ComputeDelay/1', 'DemuxU/1', 'autorouting', 'on');
 
 logs = {'MuxQ/1', 'log_q'; 'MuxQd/1', 'log_qd'; 'ComputeDelay/1', 'log_u'; ...
         'Controller/2', 'log_qdHat'; 'MuxUapplied/1', 'log_uApplied'; 'Reference/1', 'log_ref'; ...
-        'Cube_p/1', 'log_cube_p'; 'Cube_R/1', 'log_cube_R'; 'TCP_p/1', 'log_tcp_p'; ...
+        objSig.p, 'log_obj_p'; objSig.R, 'log_obj_R'; 'TCP_p/1', 'log_tcp_p'; ...
         'DemuxEvents/1', 'log_grip'};
 for k = 1:size(logs,1)
     add_block('simulink/Sinks/To Workspace', [mdl '/' logs{k,2}], 'VariableName', logs{k,2}, ...
@@ -356,10 +412,16 @@ Simulink.BlockDiagram.arrangeSystem(mdl);
 save_system(mdl);
 close_system(mdl, 0);
 fprintf('Built %s.slx\n', mdl);
+end
 
 %% -----------------------------------------------------------------------
-function add_matlab_function(path, code, paramName, sampleTime)
-% MATLAB Function block whose struct parameter comes from the workspace.
+function mdl = model_name(nObj)
+% arm_control (one object, the cube) or arm_control_<n>obj.
+if nObj == 1, mdl = 'arm_control'; else, mdl = sprintf('arm_control_%dobj', nObj); end
+end
+
+function add_matlab_function(path, code, paramNames, sampleTime)
+% MATLAB Function block whose struct parameters come from the workspace.
 % sampleTime '-1' = inherited (continuous here), otherwise discrete.
 add_block('simulink/User-Defined Functions/MATLAB Function', path);
 ch = sfroot().find('-isa', 'Stateflow.EMChart', 'Path', path);
@@ -370,8 +432,10 @@ else
     ch.ChartUpdate = 'DISCRETE';
     ch.SampleTime  = sampleTime;
 end
-d = ch.find('-isa', 'Stateflow.Data', 'Name', paramName);
-d.Scope = 'Parameter';
+for name = cellstr(paramNames)
+    d = ch.find('-isa', 'Stateflow.Data', 'Name', name{1});
+    d.Scope = 'Parameter';
+end
 end
 
 function delete_block_and_lines(blk)

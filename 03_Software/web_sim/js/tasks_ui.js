@@ -1,7 +1,8 @@
 /**
- * tasks_ui.js - the "Tasks" panel: pick-and-place and painting with the PID or
- * computed-torque controller, simulated in a worker (sim_worker.js), then
- * played back in the 3D view with the work cell, gripper, cube and paint.
+ * tasks_ui.js - the "Tasks" panel: pick-and-place, painting and the Tower of
+ * Hanoi with the PID or computed-torque controller, simulated in a worker
+ * (sim_worker.js), then played back in the 3D view with the work cell,
+ * gripper, cube or blocks, and paint.
  *
  * ctx (from app.js): { robotRoot, setQ, stopKinematics, setFromT }
  */
@@ -10,6 +11,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import * as K from './kinematics.js';
 import { makeGrid, deposit } from './spray.js';
+import { taskHanoi } from './planner.js';
 
 const $ = (id) => document.getElementById(id);
 // Categorical series colours (dataviz reference palette, dark steps), fixed order:
@@ -27,7 +29,7 @@ export async function initTasks(ctx) {
 
   const ui = {
     task: 'pick_place', ctrl: 'ctc',
-    runs: { pick_place: [], paint: [] },
+    runs: { pick_place: [], paint: [], hanoi: [] },
     planned: {},
     play: null,   // { run, t, playing, speed, lastNow, hitIdx }
   };
@@ -57,9 +59,10 @@ export async function initTasks(ctx) {
   paintPlane.position.set(cv.center[0], cv.center[1], cv.z + 0.0004);
   cell.add(paintPlane);
 
-  // pick and place spots
-  const spot = (xy, label) => {
-    const s = wc.obj.size * 0.6;
+  // pick and place spots (A, B), Tower of Hanoi spots (A, B, C)
+  const ppSpots = new THREE.Group(), hanoiSpots = new THREE.Group();
+  cell.add(ppSpots, hanoiSpots);
+  const spot = (xy, label, group, s = wc.obj.size * 0.6) => {
     const g = new THREE.BufferGeometry().setFromPoints([[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
     const loop = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: 0x3a2a18 }));
     loop.position.set(xy[0], xy[1], wc.tableZ + 0.0005);
@@ -69,10 +72,11 @@ export async function initTasks(ctx) {
     const lab = new CSS2DObject(div);
     lab.position.set(0, -s - 0.02, 0);
     loop.add(lab);
-    cell.add(loop);
+    group.add(loop);
   };
-  spot(wc.obj.pickXY, 'A');
-  spot(wc.obj.placeXY, 'B');
+  spot(wc.obj.pickXY, 'A', ppSpots);
+  spot(wc.obj.placeXY, 'B', ppSpots);
+  wc.hanoi.pegXY.forEach((xy, i) => spot(xy, 'ABC'[i], hanoiSpots, 0.05));
 
   // cube
   const cube = new THREE.Mesh(new THREE.BoxGeometry(wc.obj.size, wc.obj.size, wc.obj.size), mat(0xd9331f, { roughness: 0.5 }));
@@ -86,6 +90,30 @@ export async function initTasks(ctx) {
   const cy0 = Math.cos(wc.obj.pickYaw), sy0 = Math.sin(wc.obj.pickYaw);
   const cubeHome = () => setCube([...wc.obj.pickXY, zCube], [cy0, -sy0, 0, sy0, cy0, 0, 0, 0, 1]);
   cubeHome();
+
+  // Tower of Hanoi blocks (block 1 = largest), stacked on A until a run is loaded
+  const hanoiTask = taskHanoi(wc);
+  const blocks = hanoiTask.objects.map((o) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(...o.dims),
+      mat(new THREE.Color().setRGB(...o.color, THREE.SRGBColorSpace), { roughness: 0.6 }));
+    b.matrixAutoUpdate = false;
+    cell.add(b);
+    return b;
+  });
+  const setBox = (mesh, p, R) => {
+    mesh.matrix.set(R[0], R[1], R[2], p[0], R[3], R[4], R[5], p[1], R[6], R[7], R[8], p[2], 0, 0, 0, 1);
+    mesh.matrixWorldNeedsUpdate = true;
+  };
+  const blocksHome = () => hanoiTask.objects.forEach((o, i) => setBox(blocks[i], o.p0, [1, 0, 0, 0, 1, 0, 0, 0, 1]));
+  blocksHome();
+  /** Show the objects of a task: the cube, or the Hanoi blocks; spots to match. */
+  function showObjects(task) {
+    const h = task === 'hanoi';
+    cube.visible = !h;
+    for (const b of blocks) b.visible = h;
+    ppSpots.visible = task === 'pick_place';
+    hanoiSpots.visible = h;
+  }
 
   // tool on the flange: palm (+ airbrush), two fingers, nozzle, spray cone
   const tool = new THREE.Group();
@@ -101,8 +129,8 @@ export async function initTasks(ctx) {
     tool.add(f);
     return f;
   });
-  const setFingers = (grip) => {
-    const half = t.openHalf - grip * (t.openHalf - t.closedHalf);
+  const setFingers = (grip, closedHalf = t.closedHalf) => {
+    const half = t.openHalf - grip * (t.openHalf - closedHalf);
     for (const f of fingers) f.position.set(f.userData.sg * (half + t.finger[0] / 2), 0, t.palm[2] + t.finger[2] / 2);
   };
   setFingers(0);
@@ -179,6 +207,7 @@ export async function initTasks(ctx) {
     <div class="row buttons seg" id="tkTask">
       <button data-v="pick_place" class="toggle on">Pick-and-place</button>
       <button data-v="paint" class="toggle">Painting</button>
+      <button data-v="hanoi" class="toggle">Tower of Hanoi</button>
     </div>
     <p class="note" id="tkTaskNote"></p>
     <div class="row buttons seg" id="tkCtrl">
@@ -223,6 +252,7 @@ export async function initTasks(ctx) {
 
   const notes = {
     pick_place: 'Move the 50 mm cube (0.2 kg) from A to B and turn it 90°. Straight vertical approach and retreat, the gripper closes and opens with the arm at rest.',
+    hanoi: `Move the tower of ${wc.hanoi.n} wooden blocks (${wc.hanoi.width.map((w) => Math.round(w * 1000)).join(' / ')} mm) from A to C, one at a time, never a larger block on a smaller one: ${2 ** wc.hanoi.n - 1} moves, solved recursively. Each block is gripped 10 mm above its centre, carried above the tallest stack and set down on the stack below it.`,
     paint: `Spray the ${cv.size[0] * 1000} × ${cv.size[1] * 1000} mm canvas one colour: back-and-forth strokes at ${wc.spray.speed} m/s, ${wc.spray.standoff * 1000} mm above it. Constant speed makes an even coat.`,
     pid: 'τ = Kp·e + Kd·ė + Ki·∫e + g(q). Each joint is a separate loop; only gravity uses the model. Gains tuned for the smallest inertia, so it lags where the arm is stretched out.',
     ctc: 'τ = M(q)(q̈d + Kd·ė + Kp·e + Ki·∫e) + C(q,q̇)q̇ + g(q). The model cancels the arm\'s inertia and coupling at every pose, so every joint follows the same error dynamics.',
@@ -236,7 +266,7 @@ export async function initTasks(ctx) {
       after && after();
     };
   };
-  const refreshNotes = () => { $('tkTaskNote').textContent = notes[ui.task]; $('tkCtrlNote').textContent = notes[ui.ctrl]; };
+  const refreshNotes = () => { $('tkTaskNote').textContent = notes[ui.task]; $('tkCtrlNote').textContent = notes[ui.ctrl]; showObjects(ui.task); };
   seg('tkTask', 'task', () => { refreshNotes(); showTask(); });
   seg('tkCtrl', 'ctrl', refreshNotes);
   refreshNotes();
@@ -307,41 +337,55 @@ export async function initTasks(ctx) {
     return (D.check.results || []).find((r) => r.task === task && r.controller === s.ctrl.toUpperCase()) || null;
   }
   const f = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
+  const TOOL_TH = '<th title="Largest distance between the real and the planned flange position">tool err<br>mm</th>';
+  const HEADS = {
+    pick_place: `<tr><th class="tag">run</th>${TOOL_TH}<th title="Cube centre at the end vs spot B">place<br>mm</th><th title="Cube vs gripper while held">slip<br>mm</th><th title="Largest motor torque / its limit">torque<br>%</th></tr>`,
+    paint: `<tr><th class="tag">run</th>${TOOL_TH}<th title="Canvas share with at least 90 % of the target thickness">covered<br>%</th><th title="Standard deviation / mean of the thickness">uneven<br>%</th><th title="Thinnest point, % of the target">thinnest<br>%</th></tr>`,
+    hanoi: `<tr><th class="tag">run</th>${TOOL_TH}<th title="Worst block: final centre vs its place in the tower on C">place<br>mm</th><th title="Worst block vs the gripper while held">slip<br>mm</th><th title="Every block within 5 mm of its place in the tower">solved</th><th title="Largest motor torque / its limit">torque<br>%</th></tr>`,
+  };
+  const yes = (v) => (v === undefined || v === null || Number.isNaN(v) ? '–' : v ? '✓' : '✗');
+  function cellsOf(task, m) {
+    if (task === 'pick_place') return [f(m.maxToolErrMm), f(m.cubePlaceErrMm, 3), f(m.cubeSlipMm, 3), f(100 * Math.max(...m.peakTorqueUse), 0)];
+    if (task === 'hanoi') return [f(m.maxToolErrMm), f(m.blocksPlaceErrMm, 3), f(m.blocksSlipMm, 3), yes(m.towerSolved), f(100 * Math.max(...m.peakTorqueUse), 0)];
+    return [f(m.maxToolErrMm), f(m.paint.coveragePct, 1), f(m.paint.covPct, 2), f(m.paint.minPct, 1)];
+  }
+  function matlabCells(task, M) {
+    if (task === 'pick_place') return [f(M.max_tool_err_mm), f(M.cube_place_err_mm, 3), f(M.cube_slip_mm, 3), f(100 * M.peak_torque_use, 0)];
+    if (task === 'hanoi') return [f(M.max_tool_err_mm), f(M.blocks_place_err_mm, 3), f(M.blocks_slip_mm, 3), yes(M.tower_solved), f(100 * M.peak_torque_use, 0)];
+    return [f(M.max_tool_err_mm), f(M.paint_coverage_pct, 1), f(M.paint_unevenness_pct, 2), f(M.paint_thinnest_pct, 1)];
+  }
   function showTask() {
     const list = ui.runs[ui.task];
-    const pp = ui.task === 'pick_place';
-    const head = pp
-      ? '<tr><th class="tag">run</th><th title="Largest distance between the real and the planned flange position">tool err<br>mm</th><th title="Cube centre at the end vs spot B">place<br>mm</th><th title="Cube vs gripper while held">slip<br>mm</th><th title="Largest motor torque / its limit">torque<br>%</th></tr>'
-      : '<tr><th class="tag">run</th><th title="Largest distance between the real and the planned flange position">tool err<br>mm</th><th title="Canvas share with at least 90 % of the target thickness">covered<br>%</th><th title="Standard deviation / mean of the thickness">uneven<br>%</th><th title="Thinnest point, % of the target">thinnest<br>%</th></tr>';
+    const head = HEADS[ui.task];
     const rows = [];
     for (const r of list) {
       const m = r.m, sel = ui.play && ui.play.run === r ? ' class="sel"' : '';
       const sw = `<span class="sw" style="background:${r.color}"></span>`;
-      const cells = pp
-        ? [f(m.maxToolErrMm), f(m.cubePlaceErrMm, 3), f(m.cubeSlipMm, 3), f(100 * Math.max(...m.peakTorqueUse), 0)]
-        : [f(m.maxToolErrMm), f(m.paint.coveragePct, 1), f(m.paint.covPct, 2), f(m.paint.minPct, 1)];
+      const cells = cellsOf(ui.task, m);
       rows.push(`<tr data-run="${list.indexOf(r)}"${sel} title="Click to play this run"><td class="tag">${sw}${r.label}</td>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`);
       const M = matlabRow(ui.task, r.settings);
       if (M) {
-        const mc = pp
-          ? [f(M.max_tool_err_mm), f(M.cube_place_err_mm, 3), f(M.cube_slip_mm, 3), f(100 * M.peak_torque_use, 0)]
-          : [f(M.max_tool_err_mm), f(M.paint_coverage_pct, 1), f(M.paint_unevenness_pct, 2), f(M.paint_thinnest_pct, 1)];
-        rows.push(`<tr class="ref" title="Same case in MATLAB/Simscape (05_Media/tasks/task_results.csv)"><td class="tag">↳ MATLAB</td>${mc.map((c) => `<td>${c}</td>`).join('')}</tr>`);
+        const mc = matlabCells(ui.task, M);
+        rows.push(`<tr class="ref" title="Same case in MATLAB/Simscape (05_Media/tasks/${ui.task === 'hanoi' ? 'hanoi' : 'task'}_results.csv)"><td class="tag">↳ MATLAB</td>${mc.map((c) => `<td>${c}</td>`).join('')}</tr>`);
       }
     }
-    if (!pp && ui.planned.paint) {
+    if (ui.task === 'paint' && ui.planned.paint) {
       const S = ui.planned.paint;
       rows.push(`<tr class="ref" title="Paint layer if the arm followed the plan exactly"><td class="tag">planned path</td><td>0</td><td>${f(S.coveragePct, 1)}</td><td>${f(S.covPct, 2)}</td><td>${f(S.minPct, 1)}</td></tr>`);
     }
     $('tkResults').innerHTML = list.length
       ? `<table class="results">${head}${rows.join('')}</table>`
-      : '<p class="note">No runs yet. Pick a controller and press Simulate (pick-and-place takes a second or two, painting about 10 s).</p>';
+      : '<p class="note">No runs yet. Pick a controller and press Simulate (pick-and-place takes a second or two, painting and the Tower of Hanoi about 10 s).</p>';
     $('tkResults').querySelectorAll('tr[data-run]').forEach((tr) => {
       tr.onclick = () => loadRun(list[Number(tr.dataset.run)]);
     });
     $('tkPlayer').hidden = !list.length;
     $('tkPaintLegend').hidden = ui.task !== 'paint';
-    if (!list.length) { plannedLine.visible = actualLine.visible = false; }
+    if (!list.length) {
+      plannedLine.visible = actualLine.visible = false;
+      cubeHome(); blocksHome(); setFingers(0);
+    }
+    showObjects(ui.task);
     drawChart();
   }
 
@@ -386,8 +430,14 @@ export async function initTasks(ctx) {
     const P = ui.play, L = P.run.log, ref = P.run.ref;
     const k = Math.min(L.n - 1, Math.max(0, Math.round(tNow / L.Ts)));
     ctx.setQ(Array.from(L.q.subarray(k * 6, k * 6 + 6)));
-    setCube(L.cubeP.subarray(k * 3, k * 3 + 3), L.cubeR.subarray(k * 9, k * 9 + 9));
-    setFingers(L.grip[k]);
+    const nO = L.nObj, meshes = nO === 1 ? [cube] : blocks;
+    for (let i = 0; i < nO; i++) {
+      const j = k * nO + i;
+      if (nO === 1) setCube(L.objP.subarray(j * 3, j * 3 + 3), L.objR.subarray(j * 9, j * 9 + 9));
+      else setBox(meshes[i], L.objP.subarray(j * 3, j * 3 + 3), L.objR.subarray(j * 9, j * 9 + 9));
+    }
+    const hi = Math.round(L.held[k]) - 1;
+    setFingers(L.grip[k], ref.objects && hi >= 0 && hi < ref.objects.length ? ref.objects[hi].dims[0] / 2 : t.closedHalf);
     const spraying = ref.spray[Math.min(k, ref.n - 1)] > 0.5;
     cone.visible = spraying;
     // paint laid down up to now

@@ -6,7 +6,8 @@
                            to the state (no physics; for testing controllers and MoveIt)
      Command interface: joint POSITION (the simulator's joint servo tracks it). The
      thesis controller (PID + gravity compensation / computed torque) will use effort.
-     Joint names and order match eduarm.urdf (joint1..joint6 = J1..J6). -->
+     Joint names and order match eduarm.urdf (joint1..joint6 = J1..J6). The gripper's
+     two finger joints (eduarm.gripper.xacro) take a position command too. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:macro name="eduarm_joint_interfaces" params="name">
@@ -37,6 +38,8 @@
       <xacro:eduarm_joint_interfaces name="joint4"/>
       <xacro:eduarm_joint_interfaces name="joint5"/>
       <xacro:eduarm_joint_interfaces name="joint6"/>
+      <xacro:eduarm_joint_interfaces name="finger_left_joint"/>
+      <xacro:eduarm_joint_interfaces name="finger_right_joint"/>
     </ros2_control>
   </xacro:macro>
 

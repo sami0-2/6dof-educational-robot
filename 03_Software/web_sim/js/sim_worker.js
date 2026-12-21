@@ -2,13 +2,13 @@
  * sim_worker.js - runs plan + closed-loop simulation off the page's main
  * thread (the painting task takes ~20 s), reporting progress.
  *
- * Message in:  { id, task: 'pick_place'|'paint', ctrl: 'pid'|'ctc', bandwidthHz,
+ * Message in:  { id, task: 'pick_place'|'paint'|'hanoi', ctrl: 'pid'|'ctc', bandwidthHz,
  *                model: { massScale, payloadMass }, payloadMass }
  * Messages out: { id, progress 0..1, stage } ... then { id, done, ref, result, planned }
  *               or { id, error }
  */
 
-import { planTask, taskPickPlace, taskPaint } from './planner.js';
+import { planTask, taskPickPlace, taskPaint, taskHanoi } from './planner.js';
 import { simulate, plannedPaint } from './sim.js';
 
 let D = null;
@@ -20,7 +20,9 @@ self.onmessage = async (e) => {
   try {
     if (!D) D = await (await fetch(new URL('../data/eduarm_params.json', import.meta.url))).json();
     if (!refs[msg.task]) {
-      const task = msg.task === 'paint' ? taskPaint(D.wc) : taskPickPlace(D.wc);
+      const make = { pick_place: taskPickPlace, paint: taskPaint, hanoi: taskHanoi }[msg.task];
+      if (!make) throw new Error(`unknown task ${msg.task}`);
+      const task = make(D.wc);
       refs[msg.task] = planTask(task, D.wc, (p) => post({ progress: 0.08 * p, stage: 'Planning the path (IK at 100 Hz, spline to 1 kHz)' }));
       if (msg.task === 'paint') planned.paint = plannedPaint(D, refs.paint).stats;
     }

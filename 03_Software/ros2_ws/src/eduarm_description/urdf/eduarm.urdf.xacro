@@ -6,14 +6,22 @@
 
      Arguments:
        hardware         none (default, RViz only) | gazebo | mock   (see eduarm.ros2_control.xacro)
-       controllers_file controller_manager parameter file, needed with hardware:=gazebo -->
+       controllers_file controller_manager parameter file, needed with hardware:=gazebo
+       blocks           number of loose blocks in the Gazebo world (0 default; 3 with
+                        worlds/eduarm_hanoi.sdf): adds one DetachableJoint per block -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="eduarm">
 
   <xacro:arg name="hardware" default="none"/>
   <xacro:arg name="controllers_file" default=""/>
+  <xacro:arg name="blocks" default="0"/>
   <xacro:property name="hardware" value="$(arg hardware)"/>
+  <xacro:property name="blocks" value="$(arg blocks)"/>
 
   <xacro:include filename="$(find eduarm_description)/urdf/eduarm.urdf"/>
+
+  <!-- The two-finger gripper is always on the flange, as in the MATLAB simulation. -->
+  <xacro:include filename="$(find eduarm_description)/urdf/eduarm.gripper.xacro"/>
+  <xacro:eduarm_gripper/>
 
   <xacro:if value="${hardware != 'none'}">
     <xacro:include filename="$(find eduarm_description)/urdf/eduarm.ros2_control.xacro"/>
@@ -36,6 +44,10 @@
         <parameters>$(arg controllers_file)</parameters>
       </plugin>
     </gazebo>
+
+    <xacro:if value="${int(blocks) >= 1}"><xacro:block_attach i="1"/></xacro:if>
+    <xacro:if value="${int(blocks) >= 2}"><xacro:block_attach i="2"/></xacro:if>
+    <xacro:if value="${int(blocks) >= 3}"><xacro:block_attach i="3"/></xacro:if>
   </xacro:if>
 
 </robot>

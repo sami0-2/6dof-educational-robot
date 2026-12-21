@@ -1,27 +1,29 @@
 function record_videos(names, reuse)
 %RECORD_VIDEOS  Record presentation videos of the simulated arm (MP4).
 %
-%   record_videos               records all four videos below
+%   record_videos               records all five videos below
 %   record_videos(names)        only some, e.g. record_videos({'waypoints', 'pick_place'})
 %   record_videos(names, true)  re-render the task videos from the last
-%                               simulation (kept in tempdir) instead of re-running it
+%                               simulation (kept in tempdir; run_hanoi also
+%                               leaves its CTC run there) instead of re-running it
 %
 %   Writes to 05_Media/videos/ (1280x720, 30 frames/s, real time):
 %     simscape_waypoints.mp4    test.m: IK through four waypoints (8 s)
 %     simscape_circle_down.mp4  circle_down.m: tool down, base turns 360 deg (17 s)
 %     simscape_pick_place.mp4   pick-and-place with computed torque (12.8 s)
 %     simscape_paint.mp4        spray painting with computed torque (66.5 s)
+%     simscape_hanoi.mp4        Tower of Hanoi, 3 blocks, computed torque (57 s)
 %   The first two replay the motion-driven Assem1 runs; the task videos show
 %   the closed-loop arm_control run (controller, steppers, gripper, cube),
 %   with the live tool position error. animate_arm draws the frames, so the
 %   camera is fixed and z is up (Mechanics Explorer's view cannot be set from
 %   code). Runs in -batch. The task runs are slow: simulating 1 s takes
-%   about 12 s, so all four take about 25 min.
+%   about 12-30 s, so all five take about an hour.
 %
 %   See also ANIMATE_ARM, TEST, CIRCLE_DOWN, SIMULATE_CONTROLLER, RUN_TASKS.
 
 %% 1. What to record
-vids = {'waypoints', 'circle_down', 'pick_place', 'paint'};
+vids = {'waypoints', 'circle_down', 'pick_place', 'paint', 'hanoi'};
 if nargin < 1 || isempty(names), names = vids; end
 if nargin < 2, reuse = false; end
 names = cellstr(names);
@@ -58,6 +60,14 @@ if ismember('paint', names)
         'spray', spray, 'err', r.eTool, 'view', [28 30], ...
         'title', 'Spray painting the canvas (airbrush in the gripper palm)', ...
         'subtitle', 'Closed loop: computed-torque control, stepper drives, 1 kHz (arm\_control)'));
+end
+if ismember('hanoi', names)
+    [ref, r] = task_run('hanoi', @task_hanoi, reuse);
+    animate_arm(file('hanoi'), r.t, r.q, struct('cell', true, 'grip', r.grip, 'held', r.held, ...
+        'objP', r.objP, 'objR', r.objR, 'objects', ref.objects, 'pegs', ref.hanoi.pegs, ...
+        'err', r.eTool, 'view', [62 28], ...
+        'title', 'Tower of Hanoi: move the stack from A to C (7 moves)', ...
+        'subtitle', 'Never a larger block on a smaller one. Computed-torque control, stepper drives, 1 kHz'));
 end
 end
 

@@ -10,7 +10,8 @@ function W = workcell()
 %     A table in front of the arm, top at W.tableZ. On it:
 %     - a 50 mm cube (0.2 kg) at pick spot A, to be moved to place spot B
 %       and turned 90 deg on the way (pick-and-place task);
-%     - a 400 x 500 mm canvas to be spray-painted one colour (painting task).
+%     - a 400 x 500 mm canvas to be spray-painted one colour (painting task);
+%     - for the Tower of Hanoi task, three blocks on three spots (W.hanoi).
 %
 %   THE TOOL (simulation only; the CAD has no end effector yet)
 %     A simple parallel two-finger gripper on the flange, with a small
@@ -34,7 +35,7 @@ function W = workcell()
 %   and the controller knows its mass (control_params), as a real robot's
 %   "tool data" setting would.
 %
-%   See also TASK_PICK_PLACE, TASK_PAINT, PLAN_TASK, RUN_TASKS.
+%   See also TASK_PICK_PLACE, TASK_PAINT, TASK_HANOI, PLAN_TASK, RUN_TASKS.
 
 % --- Table ---------------------------------------------------------------
 W.tableZ = 0.20;                       % table top height, m (base top is at 0.10)
@@ -86,6 +87,27 @@ W.spray.speed    = 0.25;               % m/s, stroke speed
 W.spray.ramp     = 0.05;               % m, accelerate / decelerate outside the canvas
 W.spray.overrun  = 0.04;               % m, stroke continues past the canvas edge (spray on)
 W.spray.thickness = 50;                % um, target mean dry thickness
+
+% --- Tower of Hanoi (task_hanoi) ------------------------------------------
+% Three square wooden blocks (no pegs to thread: a "peg" is a marked spot on
+% the table), stacked largest at the bottom on spot A, to be moved to spot C
+% one block at a time, never a larger block on a smaller one. Block 1 is the
+% largest. Each fits the open gripper (90 mm) and is gripped across its width.
+% The largest weighs 0.2 kg, like the cube, so the 0.5 kg design payload holds.
+W.hanoi.n       = 3;
+W.hanoi.width   = [0.080 0.065 0.050]; % m, square side of blocks 1..3
+W.hanoi.height  = 0.040;               % m, every block
+W.hanoi.density = 780;                 % kg/m^3 (beech): 0.200 / 0.132 / 0.078 kg
+W.hanoi.mass    = W.hanoi.density * W.hanoi.width.^2 * W.hanoi.height;
+W.hanoi.pegXY   = [0.40 -0.30; 0.40 0; 0.40 0.30];   % m, spots A, B, C (clear of the canvas)
+W.hanoi.from    = 1;                   % start spot (A)
+W.hanoi.to      = 3;                   % goal spot (C)
+% Grasp high on the block: block centre 10 mm below the TCP, so the
+% fingertips (25 mm below the TCP) stay 5 mm above the block's bottom face
+% and never reach the block underneath.
+W.hanoi.graspOff  = 0.010;             % m, block centre below the TCP while held
+W.hanoi.clearance = 0.04;              % m, fingertips above the full tower while travelling
+W.hanoi.color = [0.80 0.25 0.15; 0.95 0.65 0.15; 0.20 0.55 0.80];   % red, amber, blue
 
 % --- Ready pose: tool pointing down above the table ---------------------
 W.readyTcp = [0.45 0 0.55];            % m

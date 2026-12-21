@@ -13,8 +13,9 @@
 %     wc       workcell (table, tool, cube, canvas, spray, contact, gripper)
 %     check    reference numbers for web_sim/check.html: rne_dh torques of the
 %              controller models, gains at 4 Hz, the planned task references
-%              (plan_task) at sample times, and the MATLAB task results
-%              (05_Media/tasks/task_results.csv) to compare the browser runs with.
+%              (plan_task, all three tasks) at sample times, and the MATLAB
+%              task results (05_Media/tasks/task_results.csv, hanoi_results.csv)
+%              to compare the browser runs with.
 %
 %   Re-run it after any change to robot_dh, the mass scaling, actuator_params,
 %   control_params, workcell or the task definitions, then open check.html.
@@ -64,17 +65,22 @@ end
 D.check.gains.pid = struct('Kp', Cp.Kp, 'Kd', Cp.Kd, 'Ki', Cp.Ki);
 D.check.gains.ctc = struct('Kp', Cc.Kp, 'Kd', Cc.Kd, 'Ki', Cc.Ki);
 
-tasks = {'pick_place', @task_pick_place; 'paint', @task_paint};
+tasks = {'pick_place', @task_pick_place; 'paint', @task_paint; 'hanoi', @task_hanoi};
 for k = 1:size(tasks, 1)
     ref = tasks{k,2}();
     idx = unique(round(linspace(1, numel(ref.t), 200)));
     D.check.plan.(tasks{k,1}) = struct('tEnd', ref.t(end), 't', ref.t(idx), ...
-        'q', ref.q(idx,:), 'qd', ref.qd(idx,:), 'grip', ref.grip(idx), 'spray', ref.spray(idx));
+        'q', ref.q(idx,:), 'qd', ref.qd(idx,:), 'grip', ref.grip(idx), 'spray', ref.spray(idx), ...
+        'held', ref.held(idx));
 end
 
-csv = fullfile('..', '..', '05_Media', 'tasks', 'task_results.csv');
-if isfile(csv)
-    D.check.results = table2struct(readtable(csv));
+% Results of run_tasks and run_hanoi: one list of rows (their columns differ)
+D.check.results = {};
+for f = {'task_results.csv', 'hanoi_results.csv'}
+    csv = fullfile('..', '..', '05_Media', 'tasks', f{1});
+    if isfile(csv)
+        D.check.results = [D.check.results; num2cell(table2struct(readtable(csv)))];
+    end
 end
 
 %% 3. Write

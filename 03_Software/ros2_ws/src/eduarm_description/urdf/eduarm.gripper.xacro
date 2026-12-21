@@ -1,0 +1,111 @@
+<?xml version="1.0"?>
+<!-- The tool on the flange: a parallel two-finger gripper with an airbrush nozzle in
+     its palm, the same tool as the MATLAB simulation (matlab_sim/workcell.m W.tool;
+     keep these numbers in step with it). Simulation only: the CAD has no end effector.
+
+       tool0 (flange face, z out of the flange)
+         +- tool_palm   palm block 90 x 50 x 50 mm, 0.20 kg (palm + airbrush)
+         +- finger_left_joint / finger_right_joint (prismatic, at the palm face)
+         |    -> finger_left / finger_right  12 x 30 x 70 mm, 0.05 kg each
+         +- tcp         grasp centre, 95 mm past the flange face (W.tool.tcp)
+
+     Finger joint value = how far that finger has CLOSED from fully open (inner faces
+     45 mm from the centre line): 0 = open, 0.020 = holding a 50 mm block. Both fingers
+     get the same command (gripper_controller). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="palm_x" value="0.09"/>
+  <xacro:property name="palm_y" value="0.05"/>
+  <xacro:property name="palm_z" value="0.05"/>
+  <xacro:property name="palm_mass" value="0.20"/>
+  <xacro:property name="finger_x" value="0.012"/>
+  <xacro:property name="finger_y" value="0.03"/>
+  <xacro:property name="finger_z" value="0.07"/>
+  <xacro:property name="finger_mass" value="0.05"/>
+  <xacro:property name="open_half" value="0.045"/>
+  <xacro:property name="tcp_z" value="0.095"/>
+
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertial>
+      <mass value="${m}"/>
+      <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0"
+               iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="finger" params="side sign">
+    <!-- sign +1: finger on the +x side, closes towards -x -->
+    <joint name="finger_${side}_joint" type="prismatic">
+      <parent link="tool0"/>
+      <child link="finger_${side}"/>
+      <origin xyz="${sign*open_half} 0 ${palm_z}" rpy="0 0 0"/>
+      <axis xyz="${-sign} 0 0"/>
+      <limit lower="0" upper="0.03" effort="100" velocity="0.2"/>
+    </joint>
+    <link name="finger_${side}">
+      <visual>
+        <origin xyz="${sign*finger_x/2} 0 ${finger_z/2}"/>
+        <geometry><box size="${finger_x} ${finger_y} ${finger_z}"/></geometry>
+        <material name="tool_grey"/>
+      </visual>
+      <collision>
+        <origin xyz="${sign*finger_x/2} 0 ${finger_z/2}"/>
+        <geometry><box size="${finger_x} ${finger_y} ${finger_z}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${sign*finger_x/2} 0 ${finger_z/2}"/>
+        <mass value="${finger_mass}"/>
+        <inertia ixx="${finger_mass*(finger_y*finger_y+finger_z*finger_z)/12}" ixy="0" ixz="0"
+                 iyy="${finger_mass*(finger_x*finger_x+finger_z*finger_z)/12}" iyz="0"
+                 izz="${finger_mass*(finger_x*finger_x+finger_y*finger_y)/12}"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="eduarm_gripper">
+    <material name="tool_grey"><color rgba="0.35 0.37 0.42 1"/></material>
+    <joint name="tool0-tool_palm" type="fixed">
+      <parent link="tool0"/>
+      <child link="tool_palm"/>
+      <origin xyz="0 0 ${palm_z/2}" rpy="0 0 0"/>
+    </joint>
+    <link name="tool_palm">
+      <visual>
+        <geometry><box size="${palm_x} ${palm_y} ${palm_z}"/></geometry>
+        <material name="tool_grey"/>
+      </visual>
+      <collision>
+        <geometry><box size="${palm_x} ${palm_y} ${palm_z}"/></geometry>
+      </collision>
+      <xacro:box_inertia m="${palm_mass}" x="${palm_x}" y="${palm_y}" z="${palm_z}"/>
+    </link>
+    <xacro:finger side="left" sign="1"/>
+    <xacro:finger side="right" sign="-1"/>
+    <joint name="tool0-tcp" type="fixed">
+      <parent link="tool0"/>
+      <child link="tcp"/>
+      <origin xyz="0 0 ${tcp_z}" rpy="0 0 0"/>
+    </joint>
+    <link name="tcp"/>
+  </xacro:macro>
+
+  <!-- Gazebo only: one DetachableJoint per loose block. While "attached", the block is
+       held rigidly by link6 at the pose it had when attached (that is how the gripper
+       holds it in Gazebo; the fingers only close around it). The system attaches every
+       block when it starts, so hanoi_task.py detaches them all first.
+       Topics (gz): /eduarm/block<i>/attach, /detach (gz.msgs.Empty), /state. -->
+  <xacro:macro name="block_attach" params="i">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+        <parent_link>link6</parent_link>
+        <child_model>block${i}</child_model>
+        <child_link>link</child_link>
+        <attach_topic>/eduarm/block${i}/attach</attach_topic>
+        <detach_topic>/eduarm/block${i}/detach</detach_topic>
+        <output_topic>/eduarm/block${i}/state</output_topic>
+        <suppress_child_warning>true</suppress_child_warning>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+</robot>

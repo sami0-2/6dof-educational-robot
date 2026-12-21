@@ -13,9 +13,11 @@
  * and the task simulation against MATLAB (data/eduarm_params.json, written by
  * export_web_params.m):
  *   6. rne() of the controller's model == rne_dh.m (C.P and C.Pobj), gains
- *   7. planner == plan_task.m (joint angles, speeds, gripper, spray samples)
+ *   7. planner == plan_task.m (joint angles, speeds, gripper, spray, held
+ *      object), for all three tasks
  *   8. paint layer of the planned path == spray_deposit.m (task_results.csv)
- *   9. closed loop, both controllers, both tasks == run_tasks.m results. These
+ *   9. closed loop, both controllers, all three tasks == run_tasks.m and
+ *      run_hanoi.m results (task_results.csv, hanoi_results.csv). These
  *      are loose: Simscape integrates with ode23t, this page with a fixed
  *      0.1 ms step, so the numbers agree to a few percent, not to rounding.
  * Prints PASS or FAIL; window.checkResult holds the numbers.
@@ -24,7 +26,7 @@
 import * as K from './kinematics.js';
 import { parseURDF, urdfFK } from './urdf.js';
 import { rne, controlParams } from './dynamics.js';
-import { planTask, taskPickPlace, taskPaint } from './planner.js';
+import { planTask, taskPickPlace, taskPaint, taskHanoi } from './planner.js';
 import { simulate, plannedPaint } from './sim.js';
 
 const URDF_URL = '../ros2_ws/src/eduarm_description/urdf/eduarm.urdf';
@@ -146,7 +148,7 @@ async function main() {
 
   // 7. planner
   const refs = {};
-  for (const [name, fn] of [['pick_place', taskPickPlace], ['paint', taskPaint]]) {
+  for (const [name, fn] of [['pick_place', taskPickPlace], ['paint', taskPaint], ['hanoi', taskHanoi]]) {
     const ref = planTask(fn(D.wc), D.wc);
     refs[name] = ref;
     const R = D.check.plan[name];
@@ -157,12 +159,13 @@ async function main() {
         eq = Math.max(eq, Math.abs(ref.q[k * 6 + j] - R.q[i][j]));
         eqd = Math.max(eqd, Math.abs(ref.qd[k * 6 + j] - R.qd[i][j]));
       }
-      es = Math.max(es, Math.abs(ref.grip[k] - R.grip[i]), Math.abs(ref.spray[k] - R.spray[i]));
+      es = Math.max(es, Math.abs(ref.grip[k] - R.grip[i]), Math.abs(ref.spray[k] - R.spray[i]),
+        R.held ? Math.abs(ref.held[k] - R.held[i]) : 0);
     });
     report(`plan ${name}: duration`, Math.abs(ref.tEnd - R.tEnd), 1.5e-3, 's');
     report(`plan ${name}: joint angles`, eq, 1e-5, 'rad');
     report(`plan ${name}: joint speeds`, eqd, 1e-3, 'rad/s');
-    report(`plan ${name}: gripper and spray commands`, es, 1e-9);
+    report(`plan ${name}: gripper, spray and held-object commands`, es, 1e-9);
   }
 
   // 8. paint layer of the planned path
@@ -174,7 +177,7 @@ async function main() {
 
   // 9. closed loop
   const rel = (a, b) => Math.abs(a - b) / Math.abs(b);
-  for (const task of ['pick_place', 'paint']) {
+  for (const task of ['pick_place', 'paint', 'hanoi']) {
     for (const ctrl of ['pid', 'ctc']) {
       log(`      simulating ${task} ${ctrl.toUpperCase()} ...`);
       await yieldUI();
@@ -190,6 +193,14 @@ async function main() {
         report(`${tag} cube place error (abs.)`, Math.abs(m.cubePlaceErrMm - M.cube_place_err_mm), 0.05, 'mm');
         report(`${tag} cube yaw error (abs.)`, Math.abs(m.cubeYawErrDeg - M.cube_yaw_err_deg), 0.03, 'deg');
         report(`${tag} cube slip (abs.)`, Math.abs(m.cubeSlipMm - M.cube_slip_mm), 0.005, 'mm');
+      } else if (task === 'hanoi') {
+        // PID lets go while the tool is still settling (0.3-0.9 mm off); the block then sticks to
+        // the table by friction somewhere in that band, so the two integrators only agree to about
+        // that much. CTC has settled when it lets go, and agrees to 1e-4 mm.
+        report(`${tag} worst block place error (abs.)`, Math.abs(m.blocksPlaceErrMm - M.blocks_place_err_mm),
+               ctrl === 'pid' ? 1 : 0.05, 'mm');
+        report(`${tag} worst block slip (abs.)`, Math.abs(m.blocksSlipMm - M.blocks_slip_mm), 0.01, 'mm');
+        report(`${tag} tower solved, as in MATLAB`, Number(m.towerSolved) === M.tower_solved ? 0 : 1, 0);
       } else {
         report(`${tag} coverage (pct points)`, Math.abs(m.paint.coveragePct - M.paint_coverage_pct), 1, '%');
         report(`${tag} unevenness (pct points)`, Math.abs(m.paint.covPct - M.paint_unevenness_pct), 0.5, '%');

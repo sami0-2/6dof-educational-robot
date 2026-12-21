@@ -1,7 +1,8 @@
 /**
- * planner.js - the task layer: pick-and-place and painting as lists of tool
- * moves, turned into a 1 kHz joint reference. Port of plan_task.m,
- * task_pick_place.m and task_paint.m (same steps, same timing, same spline).
+ * planner.js - the task layer: pick-and-place, painting and the Tower of Hanoi
+ * as lists of tool moves, turned into a 1 kHz joint reference. Port of
+ * plan_task.m, task_pick_place.m, task_paint.m and task_hanoi.m (same steps,
+ * same timing, same spline).
  *
  * Difference: the IK at each 100 Hz path sample is the closed-form solution
  * nearest the previous sample (kinematics.js) instead of Newton iterations.
@@ -35,7 +36,7 @@ export function flangeOf(p, wc) {
 
 // ===================================================================== the tasks
 
-const step = (type, pose, dur, o = {}) => ({ type, pose, dur, profile: o.profile || 'minjerk', speed: o.speed || 0, grip: o.grip || 0, spray: o.spray || 0 });
+const step = (type, pose, dur, o = {}) => ({ type, pose, dur, profile: o.profile || 'minjerk', speed: o.speed || 0, grip: o.grip || 0, spray: o.spray || 0, obj: o.obj ?? 1 });
 
 /** task_pick_place.m: cube from A to B, turned 90 deg. */
 export function taskPickPlace(wc) {
@@ -79,6 +80,73 @@ export function taskPaint(wc) {
   });
   steps.push(step('line', [xs[xs.length - 1], -dirn * yEnd, zUp, yaw], 1.0), step('joint', ready, 2.5));
   return { name: 'paint', steps, tcp0: ready };
+}
+
+/** The moves [from, to] (spots 1..3) that carry the top m blocks from 'from' to 'to'. */
+export function hanoiMoves(m, from, to, via) {
+  if (m === 0) return [];
+  return [...hanoiMoves(m - 1, from, via, to), [from, to], ...hanoiMoves(m - 1, via, to, from)];
+}
+
+/**
+ * task_hanoi.m: move the stack of blocks from spot A to spot C, one block at a
+ * time, never a larger block on a smaller one (block 1 is the largest).
+ */
+export function taskHanoi(wc, n = wc.hanoi.n) {
+  const H = wc.hanoi, h = H.height, peg = H.pegXY;
+  const tipDepth = wc.tool.palm[2] + wc.tool.finger[2] - wc.tool.tcp;
+  const zTravel = wc.tableZ + H.n * h + H.clearance + tipDepth;
+  const zCentre = (level) => wc.tableZ + (level - 0.5) * h;
+  const ready = [...wc.readyTcp, 0];
+  const from = H.from - 1, to = H.to - 1;
+
+  // 1. solve the puzzle and follow the stacks
+  const stack = [[], [], []];
+  for (let k = 1; k <= n; k++) stack[from].push(k);
+  const moves = [], stacks = [];
+  for (const [a1, b1] of hanoiMoves(n, H.from, H.to, 6 - H.from - H.to)) {
+    const a = a1 - 1, b = b1 - 1, k = stack[a][stack[a].length - 1];
+    if (stack[b].length && stack[b][stack[b].length - 1] > k) throw new Error(`block ${k} would go on a smaller block`);
+    stack[a].pop(); stack[b].push(k);
+    moves.push([k, a1, b1]);
+    stacks.push(stack.map((s) => s.slice()));
+  }
+
+  // 2. tool moves
+  const vert = (dz) => 0.6 + 2 * Math.abs(dz), across = (L) => 0.8 + 2 * L;
+  const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const count = [0, 0, 0];
+  count[from] = n;
+  const steps = [step('joint', [...peg[from], zTravel, 0], 2.0, { obj: moves[0][0] })];
+  let here = peg[from];
+  for (const [k, a1, b1] of moves) {
+    const a = a1 - 1, b = b1 - 1;
+    const zPick = zCentre(count[a]) + H.graspOff, zPlace = zCentre(count[b] + 1) + H.graspOff;
+    if (dist(here, peg[a]) > 1e-9) steps.push(step('line', [...peg[a], zTravel, 0], across(dist(here, peg[a])), { obj: k }));
+    steps.push(
+      step('line', [...peg[a], zPick, 0], vert(zTravel - zPick), { obj: k }),
+      step('wait', null, 0.5, { grip: 1, obj: k }),
+      step('line', [...peg[a], zTravel, 0], vert(zTravel - zPick), { grip: 1, obj: k }),
+      step('line', [...peg[b], zTravel, 0], across(dist(peg[b], peg[a])), { grip: 1, obj: k }),
+      step('line', [...peg[b], zPlace, 0], vert(zTravel - zPlace), { grip: 1, obj: k }),
+      step('wait', null, 0.5, { obj: k }),
+      step('line', [...peg[b], zTravel, 0], vert(zTravel - zPlace), { obj: k }),
+    );
+    count[a]--; count[b]++;
+    here = peg[b];
+  }
+  steps.push(step('joint', ready, 2.0, { obj: moves[moves.length - 1][0] }));
+
+  // 3. the blocks (the n largest) and the finished tower
+  const objects = [];
+  for (let k = 0; k < n; k++) {
+    const w = H.width[k];
+    objects.push({
+      dims: [w, w, h], mass: H.mass[k], color: H.color[k], graspOff: H.graspOff,
+      p0: [...peg[from], zCentre(k + 1)], yaw0: 0, goal: [...peg[to], zCentre(k + 1)],
+    });
+  }
+  return { name: 'hanoi', steps, tcp0: ready, objects, hanoi: { moves, stacks, pegs: peg } };
 }
 
 // ===================================================================== plan_task
@@ -125,8 +193,8 @@ function splineSlopes(x, y) {
 /**
  * plan_task.m: steps + start pose -> reference at 1 kHz.
  * @returns {{ name, t: Float64Array, q, qd, qdd: Float64Array (N*6, row = sample),
- *   grip, spray: Float64Array, tcp: Float64Array (N*3), stepStart: number[],
- *   tEnd, n, warnings: string[] }}
+ *   grip, spray, held: Float64Array, tcp: Float64Array (N*3), stepStart: number[],
+ *   tEnd, n, warnings: string[], objects, hanoi (from the task, or null) }}
  */
 export function planTask(task, wc, onProgress) {
   const { steps, tcp0, name } = task;
@@ -211,7 +279,7 @@ export function planTask(task, wc, onProgress) {
     const T = K.fkine(Q.subarray(k * 6, k * 6 + 6));
     for (let r = 0; r < 3; r++) tcp[k * 3 + r] = T[r][3] + T[r][2] * wc.tool.tcp;
   }
-  const grip = new Float64Array(n), spray = new Float64Array(n);
+  const grip = new Float64Array(n), spray = new Float64Array(n), held = new Float64Array(n);
   let g = 0;
   for (let i = 0; i < nS; i++) {
     const last = i === nS - 1;
@@ -220,6 +288,7 @@ export function planTask(task, wc, onProgress) {
       const ramp = Math.min((t[k] - tStart[i]) / wc.grip.tRamp, 1);
       grip[k] = g + ((steps[i].grip - g) * (1 - Math.cos(Math.PI * ramp))) / 2;
       spray[k] = steps[i].spray;
+      held[k] = steps[i].obj;
     }
     g = steps[i].grip;
   }
@@ -242,7 +311,8 @@ export function planTask(task, wc, onProgress) {
   if (fold < 45) warnings.push(`elbow folds to ${fold.toFixed(0)}°: upper arm and forearm may touch`);
   if (wrist < 5) warnings.push(`J5 within ${wrist.toFixed(1)}° of the wrist singularity`);
   return {
-    name, t, q: Q, qd: Qd, qdd: Qdd, grip, spray, tcp, n, tEnd, stepStart: tStart.slice(0, nS), warnings,
+    name, t, q: Q, qd: Qd, qdd: Qdd, grip, spray, held, tcp, n, tEnd, stepStart: tStart.slice(0, nS), warnings,
+    objects: task.objects || null, hanoi: task.hanoi || null,
     stats: { minElbowDeg: fold, minWristDeg: wrist, peakSpeedDeg: (peak * 180) / Math.PI },
   };
 }

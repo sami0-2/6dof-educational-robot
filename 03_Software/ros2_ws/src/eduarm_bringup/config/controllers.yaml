@@ -5,6 +5,9 @@
 #   arm_controller          : joint_trajectory_controller; takes a FollowJointTrajectory goal
 #                             (/arm_controller/follow_joint_trajectory), interpolates it with
 #                             splines and sends joint POSITION commands every cycle.
+#   gripper_controller      : the two finger joints, position commands from the topic
+#                             /gripper_controller/commands (std_msgs/Float64MultiArray,
+#                             [left, right] closing travel in m; 0 = open).
 # 1 kHz matches the MATLAB controller (joint_controller.m) and Gazebo's 1 ms physics step.
 
 controller_manager:
@@ -16,6 +19,9 @@ controller_manager:
 
     arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
+
+    gripper_controller:
+      type: position_controllers/JointGroupPositionController
 
 arm_controller:
   ros__parameters:
@@ -35,3 +41,7 @@ arm_controller:
       joint4: {trajectory: 0.2, goal: 0.02}
       joint5: {trajectory: 0.2, goal: 0.02}
       joint6: {trajectory: 0.2, goal: 0.02}
+
+gripper_controller:
+  ros__parameters:
+    joints: [finger_left_joint, finger_right_joint]

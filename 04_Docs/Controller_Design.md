@@ -1,7 +1,7 @@
 # Joint controller design: how it was built and why
 
 This note walks through the controller for the 6-DOF arm from first principles. It doubles as the outline
-for the thesis chapters on dynamics, actuators and control. All files mentioned are in
+for the report sections on dynamics, actuators and control. All files mentioned are in
 `03_Software/matlab_sim/`; run them from that folder.
 
 ## 0. The big picture
@@ -262,14 +262,15 @@ forgetting to. A further step is to estimate the payload automatically from the 
   friction, wrong centre-of-mass positions, wrong rotor inertia.
 - Not modelled: gearbox backlash and elasticity, motor electrical dynamics (current loop),
   encoder homing.
-- Tasks (section 7): the gripper and cube exist only in the simulation; gripping is a spring law, not
-  finger friction, so a grip can't fail by slipping. There is no collision checking: the task paths are
-  kept clear by choosing them (vertical approach, 15 cm lift). The spray model ignores paint flow and
+- Tasks (section 7): the gripper, cube and blocks exist only in the simulation; gripping is a spring law,
+  not finger friction, so a grip can't fail by slipping. Objects touch the table and each other (stacking)
+  but not the fingers or the arm. There is no collision checking: the task paths are kept clear by
+  choosing them (vertical approach, 15 cm lift, a travel height above the tallest stack). The spray model ignores paint flow and
   drying.
 - Cartesian (task-space) control is not needed: trajectories are planned in Cartesian space and converted
   with IK (`ik_robust.m`), then tracked in joint space.
 
-## 7. Doing actual work: pick-and-place and spray painting
+## 7. Doing actual work: pick-and-place, spray painting, Tower of Hanoi
 
 Sections 1–6 built a controller that makes each joint follow a reference angle. To do *work* the robot
 needs one more layer on top: something that turns "pick up that cube" into those reference angles. This
@@ -379,3 +380,67 @@ by design: the strokes run past the canvas edges so the edges get a full coat.
 **Conclusion.** For point-to-point work like pick-and-place, where accuracy only counts at the stops, a
 well-tuned PID is enough. For path work like painting, gluing or welding, where accuracy counts *along*
 the path, the model-based controller is required.
+
+### 7e. Tower of Hanoi: many moves, three objects, stacking
+
+The third task is the classic puzzle (`task_hanoi.m`, `run_hanoi.m`). Three wooden blocks (80, 65 and
+50 mm wide, 40 mm high, 0.20 / 0.13 / 0.08 kg) start stacked on spot A, the largest at the bottom. The arm
+has to move the whole stack to spot C, one block at a time, never putting a block on a smaller one;
+spot B is the spare.
+
+**Step 1: solve the puzzle (the "what").** The recursive solution is short:
+
+```
+to move the top m blocks from X to Z, using Y as the spare:
+    move the top m-1 blocks from X to Y   (using Z)
+    move block m from X to Z
+    move the m-1 blocks from Y to Z       (using X)
+```
+
+For three blocks that gives 2³ − 1 = 7 moves: 3:A→C, 2:A→B, 3:C→B, 1:A→C, 3:B→A, 2:B→C, 3:A→C
+(block 1 is the largest). `task_hanoi` writes out this list, then keeps a record of what is on each spot,
+so every move knows how high its block sits now and how high it must be put down. It also checks the rule
+on every move and stops with an error if it would be broken.
+
+**Step 2: turn each move into tool moves (the "how").** Each move is the pick-and-place of section 7c
+with heights taken from the stacks: across at the travel height, straight down to the top block, close,
+straight up, across, straight down until the block sits on the stack, open, straight up. The fingers hold
+each block 10 mm above its centre. The travel height keeps the fingertips 4 cm above a full tower, so the
+straight lines never cross a stack. In total: 7 moves, 56 s, peak joint speed 81 °/s.
+
+**Step 3: what changes in the simulation.**
+
+- *Several free objects.* `build_arm_control(3)` generates `arm_control_3obj.slx` with three free blocks
+  instead of one cube. `tool_object_forces` gives each block table contact, and now also **block-on-block
+  contact**: where one block's footprint overlaps another's and it sinks into the top of it, a spring
+  pushes them apart (equal and opposite, so the lower block really carries the upper one). A misplaced
+  block would slide off or tilt.
+- *Which block the fingers hold.* The plan says which block each grip is for; the grip spring acts on that
+  block only.
+- *The controller knows what it holds.* Section 7a's payload blend is now scaled by the held block's mass:
+  `load = grip · m_block / m_cube`. This is exact, not an approximation, because the torque a payload needs
+  is linear in its mass (RNE: τ = τ(tool) + m·(stuff that depends only on q, q̇, q̈ and where the mass sits)).
+
+**Results** (`run_hanoi.m`; table `05_Media/tasks/hanoi_results.csv`, plot `hanoi.png`; same gains and
+4 Hz bandwidth as before):
+
+| | PID | computed torque |
+|---|---|---|
+| tower solved (every block within 5 mm of its place on C) | yes | yes |
+| worst block's final position error | 0.94 mm | 0.23 mm |
+| max tool tracking error | 11.7 mm | 0.11 mm |
+| worst slip of a block in the fingers while held | 0.50 mm | 0.11 mm |
+| peak torque use / saturated | 36 % / 0 % | 36 % / 0 % |
+
+Both controllers solve the puzzle. Like pick-and-place it is point-to-point work: accuracy only counts
+where a block is set down, and the arm waits there while the fingers open. The PID's 12 mm lag on the
+way has mostly settled by then, but not quite: it lets go while the tool is still 0.3–0.9 mm off, which is
+why its blocks end up a little further from their places. Computed torque has settled when it lets go.
+With 7 moves, every block set down is a chance for a small error to add up on the stack; the results show
+it doesn't: each block lands within a millimetre, far inside the 5 mm the stack can tolerate.
+
+**The same task in Gazebo (ROS 2).** `export_ros_task.m` writes the planned joint path and the blocks to
+`eduarm_bringup`; `hanoi_task.py` plays it through ros2_control in Gazebo, closes the fingers and fixes the
+block to the hand while it is carried (see README, "Tower of Hanoi in Gazebo"). Gazebo's joints are
+position-controlled, so this checks the plan and the gripping logic on a second physics engine, not the
+MATLAB controllers. Result: solved, every block within 1.4 mm of its place.
