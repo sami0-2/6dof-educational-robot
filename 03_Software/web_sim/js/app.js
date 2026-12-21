@@ -668,7 +668,8 @@ async function main() {
   $('loading').remove();
   setQ(state.q);
   // For the browser console (F12): e.g. eduarm.K.fkine(eduarm.state.q), eduarm.setQ([0, 0.5, 1, 0, 0, 0])
-  window.eduarm = { K, state, setQ, stepAnim };
+  // console access (also used to render video frames: see README "Recording")
+  window.eduarm = { K, state, setQ, stepAnim, three: { renderer, scene, camera, orbit, resize } };
   requestAnimationFrame(frame);
   try {
     state.tasks = await initTasks({ robotRoot, setQ, stopKinematics: stopAnim });

@@ -185,3 +185,6 @@ details.sub summary { font-size: 12.5px; font-weight: 500; color: var(--muted); 
 .tooltip .tt { color: var(--muted); margin-bottom: 2px; }
 .tooltip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 .legend .ramp.paint { background: linear-gradient(90deg, #f3f1ea, #9dc8f7 38%, #257de0 77%, #0e3d7e); }
+
+/* the hidden attribute must win over display rules above */
+[hidden] { display: none !important; }

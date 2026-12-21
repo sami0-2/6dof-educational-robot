@@ -47,7 +47,8 @@ for sanity checks and for choosing targets (joint limits, speeds), and say so wh
   `02_Electronics` planned: motor/driver/encoder selection, wiring, power, BOM.
 - `05_Media/` – figures; `05_Media/controller/` is written by `size_actuators`, `compare_controllers` and
   `robustness_test`; `05_Media/tasks/` by `run_tasks`; `05_Media/videos/` (MP4, Git LFS) by
-  `record_videos` and `eduarm_bringup/scripts/record_gazebo_video.sh`.
+  `record_videos`, `eduarm_bringup/scripts/record_gazebo_video.sh` and (`web_*.mp4`) the web simulator's
+  `js/recorder.js`; `05_Media/web_sim/` holds screenshots of the web simulator.
 - `demo.cmd` / `demo.ps1` (repo root) – the presentation menu (see Presentation demo below).
 - `03_Software/matlab_sim/` – the ONLY copy of the MATLAB simulation: `Assem1.xml` export, STEP files,
   `Assem1_DataFile.m` (smiData), `Assem1.slx`, and the scripts. Run MATLAB from this folder.
@@ -240,6 +241,12 @@ ROS 2 Jazzy runs in the user's WSL (Gazebo Harmonic is the matching simulator).
   after changes to robot_dyn, actuators, control, workcell or tasks, or after `run_tasks`.
 - `check.html` also checks RNE/gains/plan/planned paint against that JSON (to rounding) and the four
   closed-loop task runs against `task_results.csv` (within ~1.5 %: fixed 0.1 ms step vs ode23t).
+- Published on GitHub Pages (https://sami0-2.github.io/6dof-educational-robot/) by `.github/workflows/pages.yml` on pushes to `main` that touch
+  web_sim or eduarm_description's urdf/meshes. The site keeps the `03_Software` layout for `web_sim/` and
+  `ros2_ws/src/eduarm_description/{urdf,meshes}` (relative fetches), pulls only those LFS meshes, and
+  leaves out `web_sim/tools/`. Pages source must be "GitHub Actions" (repository setting).
+- Videos: `tools/capture_server.py` (serves 03_Software + saves POSTed frames) + `js/recorder.js`
+  (`recordRun`, from the console) + `tools/frames_to_mp4.m`; steps in web_sim/README.md.
 - No collisions between links. `window.eduarm` exposes `K`, `state`, `setQ`, `stepAnim`
   for the browser console. A hidden Claude Browser pane does not run requestAnimationFrame: step
   animations by hand with `eduarm.stepAnim(t0 + t*1000)`, and move task playback with the `tkTime`

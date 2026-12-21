@@ -510,5 +510,5 @@ export async function initTasks(ctx) {
   new ResizeObserver(() => drawChart()).observe(cnv);
 
   showTask();
-  return { update, pause, onPose, setVisible: (v) => { cell.visible = v; } };
+  return { ui, update, pause, onPose, seek: (tt) => { setPlaying(false); seek(tt); }, setVisible: (v) => { cell.visible = v; } };
 }

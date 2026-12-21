@@ -1,0 +1,68 @@
+# Publishes the browser simulator (03_Software/web_sim) on GitHub Pages:
+#   https://sami0-2.github.io/6dof-educational-robot/
+# The page loads the URDF and STL meshes from ../ros2_ws/src/eduarm_description/, so the site keeps
+# the 03_Software layout for those folders. The meshes are Git LFS files: only they are pulled.
+# One-time repository setting: Settings > Pages > Source = "GitHub Actions".
+name: Web simulator on GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '03_Software/web_sim/**'
+      - '03_Software/ros2_ws/src/eduarm_description/urdf/**'
+      - '03_Software/ros2_ws/src/eduarm_description/meshes/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Pull only the STL meshes from Git LFS
+        run: git lfs pull --include "03_Software/ros2_ws/src/eduarm_description/meshes/*"
+      - name: Assemble the site
+        run: |
+          set -e
+          pkg=03_Software/ros2_ws/src/eduarm_description
+          mkdir -p _site/ros2_ws/src/eduarm_description
+          cp -r 03_Software/web_sim _site/web_sim
+          rm -rf _site/web_sim/tools            # video recording helpers, only useful locally
+          cp -r "$pkg/urdf" "$pkg/meshes" _site/ros2_ws/src/eduarm_description/
+          # a mesh that is still an LFS pointer would load as garbage: fail here instead
+          if grep -l "git-lfs.github.com/spec" _site/ros2_ws/src/eduarm_description/meshes/*; then exit 1; fi
+          cat > _site/index.html <<'EOF'
+          <!DOCTYPE html>
+          <meta charset="utf-8">
+          <title>EduArm 6-DOF web simulator</title>
+          <meta http-equiv="refresh" content="0; url=web_sim/">
+          <p><a href="web_sim/">EduArm 6-DOF web simulator</a></p>
+          EOF
+          touch _site/.nojekyll
+          du -sh _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -10,7 +10,18 @@ the same model as `matlab_sim/robot_dh.m` and the ROS 2 URDF. It has two halves:
 
 Plain HTML + JavaScript modules with three.js; nothing to install or build.
 
+**Live version: <https://sami0-2.github.io/6dof-educational-robot/>** (GitHub Pages).
+
+![Tasks panel: painting, PID vs computed torque](../../05_Media/web_sim/web_tasks_paint.jpg)
+
 ## Run it
+
+The quickest way is the live version, <https://sami0-2.github.io/6dof-educational-robot/>. GitHub Pages publishes it from `main` with
+`.github/workflows/pages.yml`: the workflow copies `web_sim/` and the URDF and meshes of
+`eduarm_description` (the only Git LFS files it pulls) into a site with the same folder layout, so the
+page's relative paths work unchanged. It runs on every push that changes those folders.
+
+To run it from the repository:
 
 The page loads the URDF and the STL meshes from `../ros2_ws/src/eduarm_description/`, so serve the
 `03_Software` folder over http. Opening `index.html` directly (`file://`) does not work, because
@@ -126,6 +137,8 @@ js/spray.js       paint deposit and statistics (port of spray_deposit.m)
 js/sim.js         the closed loop (arm, drives, controller, cube, gripper), result numbers
 js/sim_worker.js  runs planner + sim.js in a Web Worker so the page stays responsive
 js/tasks_ui.js    Tasks panel, work cell (table, canvas, cube, gripper), playback, error chart
+js/recorder.js    renders a task run to video frames (not loaded by the page, see below)
+tools/            capture_server.py and frames_to_mp4.m for the videos (not published on Pages)
 data/eduarm_params.json  every number of the dynamics and tasks, written by matlab_sim/export_web_params.m
 check.html        self-test page (js/check.js); prints PASS
 ```
@@ -143,3 +156,25 @@ it too, so the table compares with the new MATLAB results.
 
 In the browser console (F12), `eduarm.K` is the kinematics module and `eduarm.state.q` the current
 joint angles. Example: `eduarm.K.fkine(eduarm.state.q)`, or `eduarm.setQ([0, 0.5, 1, 0, 0, 0])`.
+
+## Recording videos
+
+`05_Media/videos/web_*.mp4` are made from this page, frame by frame, so they play at an exact speed:
+
+1. From `03_Software`, start the capture server instead of `http.server`. It serves the same files
+   and also saves the frames the page sends it:
+   `python web_sim/tools/capture_server.py C:\temp\frames` (port 8766).
+2. Open <http://localhost:8766/web_sim/>, simulate the runs in the Tasks panel (PID, then CTC).
+3. In the browser console (F12):
+   ```js
+   const R = await import('./js/recorder.js');
+   await R.recordRun('web_pick_place_ctc', 'pick_place', 1, 1, 'Pick-and-place · computed-torque control (CTC), 4 Hz');
+   await R.recordRun('web_paint_ctc', 'paint', 1, 2, 'Spray painting · computed-torque control (CTC), 4 Hz');
+   await R.recordRun('web_paint_pid', 'paint', 0, 3, 'Spray painting · PID + gravity compensation, 4 Hz');
+   ```
+   Arguments: name, task, row of the run in the results table (0 = top), playback speed, caption.
+   Each frame is 1280×720: the 3D view, a caption with time, tool error and phase, and the error chart.
+4. In MATLAB, from `web_sim/tools`:
+   `frames_to_mp4('C:\temp\frames', {'web_pick_place_ctc','web_paint_ctc','web_paint_pid'}, '..\..\..\05_Media\videos')`.
+
+The screenshots in `05_Media/web_sim/` are plain screenshots of the page.

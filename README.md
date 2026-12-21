@@ -75,6 +75,7 @@ magnetic encoders.
 05_Media/
   controller/               Actuator sizing and controller comparison plots, results CSV
   tasks/                    Pick-and-place and painting results and plots
+  web_sim/                  Screenshots of the web simulator's Tasks panel
   videos/                   Backup videos for the presentation (MP4, Git LFS)
 06_Releases/                (planned) submitted deliverables as PDF, YYYY-MM-DD_<Deliverable>.pdf
 demo.cmd, demo.ps1          Presentation menu: double-click demo.cmd
@@ -186,7 +187,14 @@ An interactive 3D view of the arm for teaching: joint sliders, drag the tool to 
 arm configurations of a pose, joint vs straight-line trajectories, singularities and the workspace.
 Its Tasks panel runs pick-and-place and painting in closed loop with the PID or the computed-torque
 controller, a JavaScript port of the MATLAB model that gives the same results, and plays them back
-with the gripper, cube and paint. Serve `03_Software` and open the page (details in `03_Software/web_sim/README.md`):
+with the gripper, cube and paint.
+
+**Live version: <https://sami0-2.github.io/6dof-educational-robot/>** (GitHub Pages, published by `.github/workflows/pages.yml` on every push
+that changes the page). It needs a WebGL browser; nothing is installed.
+
+![Web simulator, pick-and-place with both controllers](05_Media/web_sim/web_tasks_pick_place.jpg)
+
+To run it locally, serve `03_Software` and open the page (details in `03_Software/web_sim/README.md`):
 
 ```powershell
 cd 03_Software
@@ -214,12 +222,16 @@ Backup videos (`05_Media/videos/`, in case a live step fails):
 | `simscape_pick_place.mp4` | `record_videos('pick_place')` | Pick-and-place, computed torque, closed loop |
 | `simscape_paint.mp4` | `record_videos('paint')` | Spray painting the canvas, closed loop |
 | `gazebo_demo.mp4` | `ros2 run eduarm_bringup record_gazebo_video.sh` (WSL) | `demo_trajectory.py` in Gazebo |
+| `web_pick_place_ctc.mp4` | web simulator, `js/recorder.js` | Pick-and-place, computed torque, real time, with the tool-error chart |
+| `web_paint_ctc.mp4` | web simulator, `js/recorder.js` | Spray painting, computed torque (2× speed): an even coat |
+| `web_paint_pid.mp4` | web simulator, `js/recorder.js` | Spray painting, PID (3× speed): the tool lags up to 42 mm, the coat is patchy |
 
 `record_videos` renders the CAD meshes with MATLAB graphics (Mechanics Explorer's own recorder,
 `smwritevideo`, needs its window open and cannot set the camera from code). The task videos replay a
 `simulate_controller` run (pick-and-place ~3 min, painting ~15 min); `record_videos(names, true)`
 re-renders from the last run without simulating again. The Gazebo video comes from a fixed camera in
-`worlds/eduarm_record.sdf` and runs headless (about 2 min).
+`worlds/eduarm_record.sdf` and runs headless (about 2 min). The `web_*` videos are rendered frame by
+frame from the browser simulator (see "Recording videos" in `03_Software/web_sim/README.md`).
 
 ### Re-exporting from SolidWorks
 
